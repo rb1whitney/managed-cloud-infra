@@ -1,0 +1,82 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base/three-service-mesh
+  - cluster-secret-store.yaml
+  - gateway-tls.yaml
+
+# Switch between ../../components/sizes/{small,medium,large}
+components:
+  - ../../components/sizes/small
+  - ../../components/postgres
+
+images:
+  - name: localhost:5000/edge-gateway
+    newName: AWS_ACCOUNT_ID.dkr.ecr.us-east-2.amazonaws.com/three-service-mesh-dev/edge-gateway
+    newTag: v0.1.1
+  - name: localhost:5000/cloud-boot-app
+    newName: AWS_ACCOUNT_ID.dkr.ecr.us-east-2.amazonaws.com/three-service-mesh-dev/cloud-boot-app
+    newTag: v0.1.1
+  - name: localhost:5000/audit-service
+    newName: AWS_ACCOUNT_ID.dkr.ecr.us-east-2.amazonaws.com/three-service-mesh-dev/audit-service
+    newTag: v0.1.1
+
+patches:
+  - target:
+      kind: ExternalSecret
+      group: external-secrets.io
+    patch: |-
+      - op: replace
+        path: /spec/secretStoreRef/name
+        value: aws-secrets-manager
+  - target:
+      kind: ExternalSecret
+      name: edge-gateway-secrets
+      group: external-secrets.io
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: three-service-mesh/dev/edge-gateway
+  - target:
+      kind: ExternalSecret
+      name: cloud-boot-app-secrets
+      group: external-secrets.io
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: three-service-mesh/dev/cloud-boot-app
+      - op: replace
+        path: /spec/data/1/remoteRef/key
+        value: three-service-mesh/dev/cloud-boot-app
+      - op: replace
+        path: /spec/data/2/remoteRef/key
+        value: three-service-mesh/dev/cloud-boot-app
+  - target:
+      kind: ExternalSecret
+      name: audit-service-secrets
+      group: external-secrets.io
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: three-service-mesh/dev/audit-service
+  - target:
+      kind: Gateway
+      name: edge-gateway
+    patch: |-
+      - op: add
+        path: /spec/servers/0/tls
+        value:
+          httpsRedirect: true
+      - op: add
+        path: /spec/servers/-
+        value:
+          port:
+            number: 443
+            name: https
+            protocol: HTTPS
+          tls:
+            mode: SIMPLE
+            credentialName: gateway-tls
+            minProtocolVersion: TLSV1_2
+          hosts:
+            - "*"

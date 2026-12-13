@@ -1,0 +1,23 @@
+# One PostgreSQL pod for dev: no backups, no failover. Use a managed database beyond that.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - postgres.yaml
+
+patches:
+  - target:
+      kind: Deployment
+      name: cloud-boot-app
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env
+        value:
+          - name: SPRING_PROFILES_ACTIVE
+            value: postgres
+          - name: DATABASE_HOST
+            value: postgres
+          - name: DATABASE_NAME
+            value: cloud_boot_db
+          - name: DATABASE_USERNAME
+            value: app

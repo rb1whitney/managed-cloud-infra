@@ -1,0 +1,25 @@
+# Certificate for the HTTPS listener; seeded into Secrets Manager by bin/seed_gateway_cert.sh
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gateway-tls
+  namespace: istio-system
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: gateway-tls
+    creationPolicy: Owner
+    template:
+      type: kubernetes.io/tls
+  data:
+    - secretKey: tls.crt
+      remoteRef:
+        key: three-service-mesh/staging/gateway-tls
+        property: crt
+    - secretKey: tls.key
+      remoteRef:
+        key: three-service-mesh/staging/gateway-tls
+        property: key

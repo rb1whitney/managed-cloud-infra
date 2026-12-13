@@ -1,0 +1,40 @@
+# GCP GKE Autopilot HA Staging override:
+# - Disables self-hosted istio-base/istio-cni/istiod (managed Cloud Service Mesh asm-managed)
+# - Runs 2 replicas of istio-gateway for ingress HA
+# - Disables optional heavy addons so HA workloads fit within Free Trial 250GB SSD_TOTAL_GB quota (2 nodes)
+apps:
+  # Observability stack assumes self-hosted Istio; not yet adapted to the managed mesh
+  alloy:
+    enabled: false
+  prometheus:
+    enabled: false
+  jaeger:
+    enabled: false
+  grafana:
+    enabled: false
+  kiali:
+    enabled: false
+  istio-base:
+    enabled: false
+  istio-cni:
+    enabled: false
+  istiod:
+    enabled: false
+  crossplane:
+    enabled: false
+  gatekeeper:
+    enabled: false
+  openbao:
+    enabled: false
+  istio-gateway:
+    valuesObject:
+      revision: asm-managed
+      replicaCount: 2
+      labels:
+        istio: gateway
+      service:
+        type: LoadBalancer
+  trivy-operator:
+    valuesObject:
+      trivy:
+        insecureRegistries: {}

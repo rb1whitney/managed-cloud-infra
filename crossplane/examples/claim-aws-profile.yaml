@@ -1,0 +1,15 @@
+# Safe claim for AWS: selects the ConfigMap-only composition. claim-aws.yaml creates an ArgoCD
+# application from Git and must wait until the overlay there can sync without substitution.
+apiVersion: platform.managed-cloud.io/v1alpha1
+kind: ThreeServiceMesh
+metadata:
+  name: three-service-mesh-aws-profile
+  namespace: cloud-boot-app
+spec:
+  parameters:
+    environment: aws
+    size: small
+    namespace: cloud-boot-app
+  compositionSelector:
+    matchLabels:
+      provider: local

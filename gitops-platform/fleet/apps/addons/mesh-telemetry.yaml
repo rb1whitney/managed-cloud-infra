@@ -1,0 +1,12 @@
+# Applied after istiod: send every request's trace to the provider named in meshConfig.
+# 100% sampling suits a low-traffic dev cluster; lower it before load testing.
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: mesh-default
+  namespace: istio-system
+spec:
+  tracing:
+    - providers:
+        - name: otel-tracing
+      randomSamplingPercentage: 100

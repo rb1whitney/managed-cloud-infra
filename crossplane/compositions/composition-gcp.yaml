@@ -1,0 +1,74 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: three-service-mesh-gcp
+  labels:
+    provider: gcp
+spec:
+  compositeTypeRef:
+    apiVersion: platform.managed-cloud.io/v1alpha1
+    kind: XThreeServiceMesh
+  mode: Pipeline
+  pipeline:
+    - step: patch-and-transform
+      functionRef:
+        name: function-patch-and-transform
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+          - name: argocd-app-gcp
+            base:
+              apiVersion: kubernetes.crossplane.io/v1alpha2
+              kind: Object
+              spec:
+                forProvider:
+                  manifest:
+                    apiVersion: argoproj.io/v1alpha1
+                    kind: Application
+                    metadata:
+                      name: three-service-mesh-gcp
+                      namespace: argocd
+                    spec:
+                      project: default
+                      source:
+                        repoURL: https://github.com/rb1whitney/managed-cloud-infra.git
+                        targetRevision: HEAD
+                        path: gitops-platform/fleet/apps/overlays/gcp
+                      destination:
+                        server: https://kubernetes.default.svc
+                        namespace: cloud-boot-app
+                      syncPolicy:
+                        automated:
+                          prune: true
+                          selfHeal: true
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.repoURL
+                toFieldPath: spec.forProvider.manifest.spec.source.repoURL
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.namespace
+                toFieldPath: spec.forProvider.manifest.spec.destination.namespace
+          - name: mesh-profile-configmap
+            base:
+              apiVersion: kubernetes.crossplane.io/v1alpha2
+              kind: Object
+              spec:
+                forProvider:
+                  manifest:
+                    apiVersion: v1
+                    kind: ConfigMap
+                    metadata:
+                      name: crossplane-mesh-profile
+                      namespace: cloud-boot-app
+                    data:
+                      provider: gcp
+                      size: small
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.size
+                toFieldPath: spec.forProvider.manifest.data.size

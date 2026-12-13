@@ -1,0 +1,433 @@
+apps:
+  istio-base:
+    enabled: true
+    namespace: istio-system
+    repoURL: https://istio-release.storage.googleapis.com/charts
+    chart: base
+    repoVersion: 1.30.8
+    syncWave: -50
+
+  istio-cni:
+    enabled: true
+    namespace: istio-system
+    repoURL: https://istio-release.storage.googleapis.com/charts
+    chart: cni
+    repoVersion: 1.30.8
+    syncWave: -45
+    valuesObject:
+      global:
+        platform: gke
+      cni:
+        cniBinDir: /home/kubernetes/bin
+        cniConfDir: /etc/cni/net.d
+
+  istiod:
+    enabled: true
+    namespace: istio-system
+    repoURL: https://istio-release.storage.googleapis.com/charts
+    chart: istiod
+    repoVersion: 1.30.8
+    syncWave: -40
+    valuesObject:
+      pilot:
+        cni:
+          enabled: true
+      meshConfig:
+        outboundTrafficPolicy:
+          mode: REGISTRY_ONLY
+        accessLogFile: /dev/stdout
+        accessLogEncoding: JSON
+        enableTracing: true
+        extensionProviders:
+          - name: otel-tracing
+            opentelemetry:
+              service: alloy.monitoring.svc.cluster.local
+              port: 4317
+        defaultConfig:
+          holdApplicationUntilProxyStarts: true
+
+  istio-gateway:
+    enabled: true
+    namespace: istio-system
+    repoURL: https://istio-release.storage.googleapis.com/charts
+    chart: gateway
+    repoVersion: 1.30.8
+    syncWave: -30
+    valuesObject:
+      labels:
+        istio: gateway
+      service:
+        type: LoadBalancer
+
+  crossplane:
+    enabled: true
+    namespace: crossplane-system
+    repoURL: https://charts.crossplane.io/stable
+    chart: crossplane
+    repoVersion: 2.3.1
+    syncWave: -35
+
+  gatekeeper:
+    enabled: true
+    namespace: gatekeeper-system
+    repoURL: https://open-policy-agent.github.io/gatekeeper/charts
+    chart: gatekeeper
+    repoVersion: 3.18.2
+    syncWave: -26
+    valuesObject:
+      auditInterval: 60
+      constraintViolationsLimit: 100
+
+  external-secrets:
+    enabled: true
+    namespace: external-secrets
+    repoURL: https://charts.external-secrets.io
+    chart: external-secrets
+    repoVersion: 2.5.0
+    syncWave: -25
+
+  openbao:
+    enabled: true
+    namespace: openbao
+    repoURL: https://openbao.github.io/openbao-helm
+    chart: openbao
+    repoVersion: 0.28.3
+    syncWave: -20
+    valuesObject:
+      server:
+        ha:
+          enabled: true
+          raft:
+            enabled: true
+            setNodeId: true
+        dataStorage:
+          enabled: true
+          size: 10Gi
+      ui:
+        enabled: true
+
+  # Observability for the mesh: Alloy scrapes metrics and receives traces, Kiali reads the rest.
+  # Storage is in memory, so history is lost when a pod restarts.
+  prometheus:
+    enabled: true
+    namespace: monitoring
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: prometheus
+    repoVersion: 31.0.0
+    syncWave: -16
+    valuesObject:
+      alertmanager:
+        enabled: false
+      kube-state-metrics:
+        enabled: false
+      prometheus-node-exporter:
+        enabled: false
+      prometheus-pushgateway:
+        enabled: false
+      configmapReload:
+        prometheus:
+          enabled: false
+      server:
+        # Alloy does the scraping and writes here
+        extraFlags:
+          - web.enable-lifecycle
+          - web.enable-remote-write-receiver
+        retention: 24h
+        persistentVolume:
+          enabled: false
+        resources:
+          requests:
+            cpu: 100m
+            memory: 384Mi
+          limits:
+            memory: 1Gi
+      scrapeConfigs:
+        prometheus:
+          enabled: false
+        kubernetes-api-servers:
+          enabled: false
+        kubernetes-nodes:
+          enabled: false
+        kubernetes-nodes-cadvisor:
+          enabled: false
+        kubernetes-service-endpoints:
+          enabled: false
+        kubernetes-service-endpoints-slow:
+          enabled: false
+        prometheus-pushgateway:
+          enabled: false
+        kubernetes-services:
+          enabled: false
+        kubernetes-pods:
+          enabled: false
+        kubernetes-pods-slow:
+          enabled: false
+  jaeger:
+    enabled: true
+    namespace: monitoring
+    repoURL: https://jaegertracing.github.io/helm-charts
+    chart: jaeger
+    # Jaeger 2.20: 2.21 removed the query routes Grafana's Jaeger data source still calls
+    repoVersion: 4.13.1
+    syncWave: -15
+    valuesObject:
+      jaeger:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 256Mi
+          limits:
+            memory: 1Gi
+
+  alloy:
+    enabled: true
+    namespace: monitoring
+    repoURL: https://grafana.github.io/helm-charts
+    chart: alloy
+    repoVersion: 1.16.0
+    syncWave: -14
+    valuesObject:
+      controller:
+        type: deployment
+        replicas: 1
+      alloy:
+        enableReporting: false
+        resources:
+          requests:
+            cpu: 100m
+            memory: 192Mi
+          limits:
+            memory: 512Mi
+        extraPorts:
+          - name: otlp-grpc
+            port: 4317
+            targetPort: 4317
+            protocol: TCP
+        configMap:
+          content: |
+            discovery.kubernetes "pods" {
+              role = "pod"
+            }
+
+            // Injected sidecars, the gateway and istiod announce their metrics through annotations
+            discovery.relabel "annotated" {
+              targets = discovery.kubernetes.pods.targets
+
+              rule {
+                source_labels = ["__meta_kubernetes_pod_annotation_prometheus_io_scrape"]
+                regex         = "true"
+                action        = "keep"
+              }
+              rule {
+                source_labels = ["__meta_kubernetes_pod_phase"]
+                regex         = "Succeeded|Failed"
+                action        = "drop"
+              }
+              rule {
+                source_labels = ["__meta_kubernetes_pod_annotation_prometheus_io_path"]
+                regex         = "(.+)"
+                target_label  = "__metrics_path__"
+              }
+              rule {
+                source_labels = ["__address__", "__meta_kubernetes_pod_annotation_prometheus_io_port"]
+                regex         = "([^:]+)(?::\\d+)?;(\\d+)"
+                replacement   = "$1:$2"
+                target_label  = "__address__"
+              }
+              rule {
+                action = "labelmap"
+                regex  = "__meta_kubernetes_pod_label_(.+)"
+              }
+              rule {
+                source_labels = ["__meta_kubernetes_namespace"]
+                target_label  = "namespace"
+              }
+              rule {
+                source_labels = ["__meta_kubernetes_pod_name"]
+                target_label  = "pod"
+              }
+            }
+
+            prometheus.scrape "pods" {
+              targets         = discovery.relabel.annotated.output
+              scrape_interval = "15s"
+              forward_to      = [prometheus.remote_write.default.receiver]
+            }
+
+            prometheus.remote_write "default" {
+              endpoint {
+                url = "http://prometheus-server.monitoring.svc.cluster.local/api/v1/write"
+              }
+            }
+
+            otelcol.receiver.otlp "mesh" {
+              grpc {
+                endpoint = "0.0.0.0:4317"
+              }
+              output {
+                traces = [otelcol.processor.batch.default.input]
+              }
+            }
+
+            otelcol.processor.batch "default" {
+              output {
+                traces = [otelcol.exporter.otlp.jaeger.input]
+              }
+            }
+
+            otelcol.exporter.otlp "jaeger" {
+              client {
+                endpoint = "jaeger.monitoring.svc.cluster.local:4317"
+                tls {
+                  insecure = true
+                }
+              }
+            }
+
+  grafana:
+    enabled: true
+    namespace: monitoring
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: grafana
+    repoVersion: 14.6.1
+    syncWave: -12
+    valuesObject:
+      # Created by the operator before sync; no password is stored in Git
+      admin:
+        existingSecret: grafana-admin
+        userKey: admin-user
+        passwordKey: admin-password
+      resources:
+        requests:
+          cpu: 50m
+          memory: 192Mi
+        limits:
+          memory: 512Mi
+      datasources:
+        datasources.yaml:
+          apiVersion: 1
+          datasources:
+            - name: Prometheus
+              type: prometheus
+              uid: prometheus
+              url: http://prometheus-server.monitoring.svc.cluster.local
+              access: proxy
+              isDefault: true
+            - name: Jaeger
+              type: jaeger
+              uid: jaeger
+              url: http://jaeger.monitoring.svc.cluster.local:16686
+              access: proxy
+      dashboardProviders:
+        dashboardproviders.yaml:
+          apiVersion: 1
+          providers:
+            - name: istio
+              orgId: 1
+              folder: Istio
+              type: file
+              disableDeletion: false
+              options:
+                path: /var/lib/grafana/dashboards/istio
+      # Istio's published dashboards, revisions matching the mesh version
+      dashboards:
+        istio:
+          istio-mesh:
+            gnetId: 7639
+            revision: 345
+            datasource: Prometheus
+          istio-service:
+            gnetId: 7636
+            revision: 344
+            datasource: Prometheus
+          istio-workload:
+            gnetId: 7630
+            revision: 345
+            datasource: Prometheus
+          istio-control-plane:
+            gnetId: 7645
+            revision: 344
+            datasource: Prometheus
+          istio-performance:
+            gnetId: 11829
+            revision: 344
+            datasource: Prometheus
+  kiali:
+    enabled: true
+    namespace: istio-system
+    repoURL: https://kiali.org/helm-charts
+    chart: kiali-server
+    repoVersion: 2.35.0
+    syncWave: 0
+    valuesObject:
+      auth:
+        strategy: token
+      deployment:
+        view_only_mode: true
+      # Reached by port-forward only, hence the localhost links
+      external_services:
+        prometheus:
+          url: http://prometheus-server.monitoring.svc.cluster.local
+        tracing:
+          enabled: true
+          provider: jaeger
+          use_grpc: true
+          internal_url: http://jaeger.monitoring.svc.cluster.local:16685
+          external_url: http://localhost:16686
+        grafana:
+          enabled: true
+          internal_url: http://grafana.monitoring.svc.cluster.local
+          external_url: http://localhost:3000
+        istio:
+          root_namespace: istio-system
+  trivy-operator:
+    enabled: true
+    namespace: trivy-system
+    repoURL: https://aquasecurity.github.io/helm-charts/
+    chart: trivy-operator
+    repoVersion: 0.38.1
+    syncWave: -8
+    valuesObject:
+      targetNamespaces: "cloud-boot-app"
+      operator:
+        scanJobsConcurrentLimit: 1
+        vulnerabilityScannerEnabled: true
+        configAuditScannerEnabled: true
+        sbomGenerationEnabled: true
+        rbacAssessmentScannerEnabled: true
+        infraAssessmentScannerEnabled: false
+        clusterComplianceEnabled: false
+      nodeCollector:
+        enabled: false
+      trivyOperator:
+        scanJobAutomountServiceAccountToken: false
+        scanJobPodTemplateContainerSecurityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+      trivy:
+        command: image
+        image:
+          tag: "0.76.2"
+        ignoreUnfixed: true
+        severity: "HIGH,CRITICAL"
+        insecureRegistries:
+          local: "localhost:5000"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          cpu: 250m
+          memory: 256Mi

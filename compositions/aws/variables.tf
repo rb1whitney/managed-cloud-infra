@@ -1,0 +1,70 @@
+variable "project_name" { type = string }
+variable "environment" { type = string }
+variable "vpc_cidr" {
+  type    = string
+  default = "10.0.0.0/16"
+}
+variable "subnet_ids" {
+  type    = list(string)
+  default = []
+}
+variable "private_subnet_ids" {
+  type    = list(string)
+  default = []
+}
+variable "kubernetes_version" {
+  type    = string
+  default = "1.36"
+}
+variable "domain" {
+  type    = string
+  default = "local"
+}
+variable "eks_endpoint_public_access" {
+  type    = bool
+  default = false
+}
+variable "enable_ssm_bastion" {
+  type    = bool
+  default = true
+}
+variable "enable_kubernetes_addons" {
+  type    = bool
+  default = false
+}
+variable "cluster_size" {
+  type    = string
+  default = "small"
+}
+variable "eks_endpoint_public_cidrs" {
+  type    = list(string)
+  default = []
+}
+variable "single_nat_gateway" {
+  type    = bool
+  default = false
+}
+variable "capacity_type" {
+  type    = string
+  default = "ON_DEMAND"
+}
+variable "cluster_log_types" {
+  type    = list(string)
+  default = ["audit", "authenticator"]
+}
+variable "log_retention_days" {
+  type    = number
+  default = 7
+}
+variable "notification_email" {
+  type    = string
+  default = ""
+}
+variable "flow_log_traffic_type" {
+  type    = string
+  default = "REJECT"
+}
+variable "enable_guardduty_eks_runtime" {
+  type    = bool
+  default = false
+}

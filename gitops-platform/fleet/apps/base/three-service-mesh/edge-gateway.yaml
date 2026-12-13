@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: edge-gateway
+  namespace: cloud-boot-app
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge-gateway
+  namespace: cloud-boot-app
+  labels:
+    app: edge-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: edge-gateway
+  template:
+    metadata:
+      labels:
+        app: edge-gateway
+    spec:
+      serviceAccountName: edge-gateway
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: edge-gateway
+          image: localhost:5000/edge-gateway:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            - name: CLOUD_BOOT_URL
+              value: "http://cloud-boot-app.cloud-boot-app.svc.cluster.local:8090/cloud-boot-app/actuator/health"
+            - name: AUDIT_SERVICE_URL
+              value: "http://audit-service.cloud-boot-app.svc.cluster.local:8000/events"
+          envFrom:
+            - secretRef:
+                name: edge-gateway-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge-gateway
+  namespace: cloud-boot-app
+  labels:
+    app: edge-gateway
+spec:
+  type: ClusterIP
+  selector:
+    app: edge-gateway
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

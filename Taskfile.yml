@@ -1,0 +1,42 @@
+version: '3'
+
+tasks:
+  init:
+    cmds:
+      - terraform -chdir=workspaces/aws init
+      - terraform -chdir=workspaces/gcp init
+  
+  plan:
+    cmds:
+      - terraform -chdir=workspaces/aws plan
+      - terraform -chdir=workspaces/gcp plan
+  
+  apply:
+    cmds:
+      - terraform -chdir=workspaces/aws apply
+      - terraform -chdir=workspaces/gcp apply
+
+  bootstrap:
+    desc: Bootstrap GitOps foundation using Terraform outputs
+    cmds:
+      - |
+        DOMAIN=$(terraform -chdir=workspaces/aws output -raw domain 2>/dev/null || echo "localhost")
+        ./bin/bootstrap.sh $DOMAIN
+
+  validate:
+    cmds:
+      - terraform -chdir=workspaces/aws validate
+      - terraform -chdir=workspaces/gcp validate
+      - tflint workspaces/aws
+      - tflint workspaces/gcp
+
+  trivy-config:
+    desc: Run local Trivy IaC & Kubernetes manifest audit (zero-cost shift-left gate)
+    cmds:
+      - trivy config --ignorefile .trivyignore.yaml --severity HIGH,CRITICAL --exit-code 1 gitops-platform/fleet/apps/base/three-service-mesh
+      - trivy config --ignorefile .trivyignore.yaml --severity HIGH,CRITICAL workspaces/ modules/
+
+  trivy-apps:
+    desc: Run local Trivy filesystem & image vulnerability scans for mesh apps
+    cmds:
+      - trivy fs --ignorefile .trivyignore.yaml --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 apps/edge-gateway apps/audit-service

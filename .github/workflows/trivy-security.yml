@@ -1,0 +1,151 @@
+name: Trivy Security Gates
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "gitops-platform/**"
+      - "modules/**"
+      - "workspaces/**"
+      - ".trivyignore.yaml"
+      - ".github/workflows/trivy-security.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "gitops-platform/**"
+      - "modules/**"
+      - "workspaces/**"
+      - ".trivyignore.yaml"
+      - ".github/workflows/trivy-security.yml"
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_VERSION: "0.76.2"
+  TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
+
+jobs:
+  trivy-iac-and-gitops:
+    name: Trivy Config (Terraform & GitOps)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-db-${{ env.TRIVY_VERSION }}-${{ hashFiles('.trivyignore.yaml') }}
+          restore-keys: trivy-db-${{ env.TRIVY_VERSION }}-
+      - name: Install Trivy ${{ env.TRIVY_VERSION }}
+        run: |
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sfL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${tarball}" -o "/tmp/${tarball}"
+          echo "${TRIVY_SHA256}  /tmp/${tarball}" | sha256sum -c -
+          tar -xzf "/tmp/${tarball}" -C /usr/local/bin trivy
+          rm -f "/tmp/${tarball}"
+      - name: Scan Terraform & GitOps manifests (SARIF)
+        run: |
+          trivy config \
+            --cache-dir "${RUNNER_TEMP}/trivy-cache" \
+            --ignorefile .trivyignore.yaml \
+            --severity HIGH,CRITICAL \
+            --format sarif \
+            --output trivy-config.sarif \
+            --exit-code 0 \
+            .
+          trivy config \
+            --cache-dir "${RUNNER_TEMP}/trivy-cache" \
+            --ignorefile .trivyignore.yaml \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            gitops-platform/fleet/apps/base/three-service-mesh
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
+
+  trivy-apps-fs-and-images:
+    name: Trivy FS, Image & SBOM (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [edge-gateway, audit-service]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-db-${{ env.TRIVY_VERSION }}-${{ matrix.app }}
+          restore-keys: trivy-db-${{ env.TRIVY_VERSION }}-
+      - name: Install Trivy ${{ env.TRIVY_VERSION }}
+        run: |
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sfL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${tarball}" -o "/tmp/${tarball}"
+          echo "${TRIVY_SHA256}  /tmp/${tarball}" | sha256sum -c -
+          tar -xzf "/tmp/${tarball}" -C /usr/local/bin trivy
+          rm -f "/tmp/${tarball}"
+      - name: Build local image for ${{ matrix.app }}
+        run: docker build -t "local/${{ matrix.app }}:ci" "apps/${{ matrix.app }}"
+      - name: Trivy FS scan (${{ matrix.app }})
+        run: |
+          trivy fs \
+            --cache-dir "${RUNNER_TEMP}/trivy-cache" \
+            --ignorefile .trivyignore.yaml \
+            --ignore-unfixed \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            "apps/${{ matrix.app }}"
+      - name: Trivy Image scan + SARIF + CycloneDX SBOM (${{ matrix.app }})
+        run: |
+          trivy image \
+            --cache-dir "${RUNNER_TEMP}/trivy-cache" \
+            --ignorefile .trivyignore.yaml \
+            --ignore-unfixed \
+            --severity HIGH,CRITICAL \
+            --format sarif \
+            --output "trivy-${{ matrix.app }}.sarif" \
+            --exit-code 0 \
+            "local/${{ matrix.app }}:ci"
+          trivy image \
+            --cache-dir "${RUNNER_TEMP}/trivy-cache" \
+            --format cyclonedx \
+            --output "sbom-${{ matrix.app }}.cdx.json" \
+            "local/${{ matrix.app }}:ci"
+          trivy image \
+            --cache-dir "${RUNNER_TEMP}/trivy-cache" \
+            --ignorefile .trivyignore.yaml \
+            --ignore-unfixed \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            "local/${{ matrix.app }}:ci"
+      - name: Upload SARIF
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          sarif_file: trivy-${{ matrix.app }}.sarif
+          category: trivy-image-${{ matrix.app }}
+      - name: Upload CycloneDX SBOM
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sbom-${{ matrix.app }}
+          path: sbom-${{ matrix.app }}.cdx.json

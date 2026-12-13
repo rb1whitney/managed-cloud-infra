@@ -1,0 +1,104 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8srequirednonroot
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sRequiredNonRoot
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8srequirednonroot
+
+        violation[{"msg": msg}] {
+          c := workload_container[_]
+          not non_root(c)
+          msg := sprintf("container %v must set securityContext.runAsNonRoot=true", [c.name])
+        }
+
+        workload_container[c] {
+          c := input.review.object.spec.template.spec.containers[_]
+        }
+
+        workload_container[c] {
+          c := input.review.object.spec.template.spec.initContainers[_]
+        }
+
+        non_root(c) {
+          c.securityContext.runAsNonRoot == true
+        }
+
+        # the pod-level setting applies only when the container does not set its own
+        non_root(c) {
+          not container_sets_it(c)
+          input.review.object.spec.template.spec.securityContext.runAsNonRoot == true
+        }
+
+        container_sets_it(c) {
+          _ = c.securityContext.runAsNonRoot
+        }
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sRequiredNonRoot
+metadata:
+  name: must-run-as-nonroot
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: ["apps"]
+        kinds: ["Deployment", "StatefulSet", "DaemonSet"]
+    namespaces: ["cloud-boot-app"]
+---
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8sdisallowlatesttag
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sDisallowLatestTag
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8sdisallowlatesttag
+
+        violation[{"msg": msg}] {
+          c := workload_container[_]
+          uses_latest_or_untagged(c.image)
+          msg := sprintf("container %v image %v must pin a version tag or @sha256 digest (no :latest or untagged)", [c.name, c.image])
+        }
+
+        workload_container[c] {
+          c := input.review.object.spec.template.spec.containers[_]
+        }
+
+        workload_container[c] {
+          c := input.review.object.spec.template.spec.initContainers[_]
+        }
+
+        uses_latest_or_untagged(img) {
+          endswith(img, ":latest")
+        }
+
+        uses_latest_or_untagged(img) {
+          not contains(img, "@sha256:")
+          parts := split(img, "/")
+          last := parts[count(parts) - 1]
+          not contains(last, ":")
+        }
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sDisallowLatestTag
+metadata:
+  name: disallow-latest-tag
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: ["apps"]
+        kinds: ["Deployment", "StatefulSet", "DaemonSet"]
+    namespaces: ["cloud-boot-app"]

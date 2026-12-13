@@ -1,0 +1,57 @@
+# GCP GKE Autopilot override: disable self-hosted Istio control plane/CNI
+# because Google-managed Cloud Service Mesh (asm-managed) provides istiod, CRDs, and CNI.
+apps:
+  # Observability stack assumes self-hosted Istio; not yet adapted to the managed mesh
+  alloy:
+    enabled: false
+  prometheus:
+    enabled: false
+  jaeger:
+    enabled: false
+  grafana:
+    enabled: false
+  kiali:
+    enabled: false
+  istio-base:
+    enabled: false
+  istio-cni:
+    enabled: false
+  istiod:
+    enabled: false
+  istio-gateway:
+    valuesObject:
+      revision: asm-managed
+      labels:
+        istio: gateway
+      service:
+        type: LoadBalancer
+  trivy-operator:
+    enabled: true
+    valuesObject:
+      serviceAccount:
+        create: true
+        name: trivy-operator
+      operator:
+        scanJobsConcurrentLimit: 2
+      nodeCollector:
+        enabled: false
+      trivyOperator:
+        scanJobAutomountServiceAccountToken: true
+        scanJobPodTemplateContainerSecurityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+      trivy:
+        command: image
+        insecureRegistries: {}
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi

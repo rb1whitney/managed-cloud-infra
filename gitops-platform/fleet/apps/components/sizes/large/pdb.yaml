@@ -1,0 +1,32 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: edge-gateway-pdb
+  namespace: cloud-boot-app
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: edge-gateway
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cloud-boot-app-pdb
+  namespace: cloud-boot-app
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: cloud-boot-app
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: audit-service-pdb
+  namespace: cloud-boot-app
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: audit-service

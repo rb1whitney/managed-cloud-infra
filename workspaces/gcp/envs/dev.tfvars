@@ -1,0 +1,7 @@
+gcp_project_id = "your-gcp-project-id"
+gcp_region     = "us-central1"
+environment    = "dev"
+project_name   = "three-service-mesh"
+subnet_cidr    = "10.20.0.0/24"
+pod_cidr       = "10.100.0.0/16"
+service_cidr   = "10.101.0.0/16"

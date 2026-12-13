@@ -1,0 +1,13 @@
+repos:
+  - repo: https://github.com/terraform-linters/tflint
+    rev: v0.50.0
+    hooks:
+      - id: tflint
+  - repo: https://github.com/aquasecurity/trivy
+    rev: v0.48.0
+    hooks:
+      - id: trivy-config
+  - repo: https://github.com/zricethezav/gitleaks
+    rev: v8.18.0
+    hooks:
+      - id: gitleaks

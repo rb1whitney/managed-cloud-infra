@@ -1,0 +1,25 @@
+# Declarative Trivy exceptions (must include expired_at and statement justification).
+# Prefer VEX (--vex) or upstream fixes over long-lived ignores.
+vulnerabilities: []
+misconfigurations:
+  - id: AWS-0040
+    paths: ["modules/aws/main.tf", "../../modules/aws/main.tf"]
+    statement: "Dev/staging keep a public EKS endpoint restricted to operator CIDRs; variable validation rejects 0.0.0.0/0 and anything wider than /24, a precondition rejects an empty list, prod.tfvars sets eks_endpoint_public_access = false."
+    expired_at: 2027-06-13
+  - id: AWS-0041
+    paths: ["modules/aws/main.tf", "../../modules/aws/main.tf"]
+    statement: "Scanner cannot see the variable validation: eks_endpoint_public_cidrs must be /24 or narrower and 0.0.0.0/0 is rejected at plan time."
+    expired_at: 2027-06-13
+  - id: AWS-0104
+    paths: ["modules/aws/ssm_bastion.tf"]
+    statement: "Zero-ingress SSM bastion needs TCP 443 egress to regional SSM and EKS endpoints; only 443 is open, DNS is limited to the VPC CIDR. Replace with VPC interface endpoints when NAT is removed."
+    expired_at: 2027-06-13
+  - id: AWS-0095
+    paths: ["modules/aws/telemetry.tf", "../../modules/aws/telemetry.tf"]
+    statement: "Alert topic carries alarm state changes only. CloudWatch alarms cannot publish to a topic encrypted with the aws/sns managed key; a CMK with a cloudwatch.amazonaws.com key policy is tracked as a follow-up."
+    expired_at: 2027-06-13
+  - id: AWS-0132
+    paths: ["workspaces/aws-bootstrap/main.tf"]
+    statement: "Terraform state bucket uses SSE-S3 with public access blocked, versioning and TLS-only policy; a CMK adds per-request KMS cost with no change in who can read state in a single-account lab."
+    expired_at: 2027-06-13
+secrets: []

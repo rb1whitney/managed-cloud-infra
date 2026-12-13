@@ -1,0 +1,13 @@
+apiVersion: platform.managed-cloud.io/v1alpha1
+kind: ThreeServiceMesh
+metadata:
+  name: three-service-mesh-gcp
+  namespace: cloud-boot-app
+spec:
+  parameters:
+    environment: gcp
+    size: large
+    namespace: cloud-boot-app
+  compositionSelector:
+    matchLabels:
+      provider: gcp

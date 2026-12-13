@@ -1,0 +1,27 @@
+# HA staging, applied after values-aws.yaml: two replicas of every component on the request path
+apps:
+  aws-load-balancer-controller:
+    valuesObject:
+      replicaCount: 2
+  istiod:
+    valuesObject:
+      pilot:
+        autoscaleMin: 2
+  istio-gateway:
+    valuesObject:
+      autoscaling:
+        minReplicas: 2
+      service:
+        annotations:
+          service.beta.kubernetes.io/aws-load-balancer-attributes: load_balancing.cross_zone.enabled=true
+  external-secrets:
+    valuesObject:
+      replicaCount: 2
+      leaderElect: true
+      webhook:
+        replicaCount: 2
+  openbao:
+    valuesObject:
+      server:
+        ha:
+          replicas: 3

@@ -1,0 +1,41 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: CompositeResourceDefinition
+metadata:
+  name: xthreeservicemeshes.platform.managed-cloud.io
+spec:
+  group: platform.managed-cloud.io
+  names:
+    kind: XThreeServiceMesh
+    plural: xthreeservicemeshes
+  claimNames:
+    kind: ThreeServiceMesh
+    plural: threeservicemeshes
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [parameters]
+              properties:
+                parameters:
+                  type: object
+                  required: [environment, size]
+                  properties:
+                    environment:
+                      type: string
+                      enum: [local, aws, gcp]
+                    size:
+                      type: string
+                      enum: [small, medium, large]
+                      default: small
+                    namespace:
+                      type: string
+                      default: cloud-boot-app
+                    repoURL:
+                      type: string
+                      default: https://github.com/rb1whitney/managed-cloud-infra.git

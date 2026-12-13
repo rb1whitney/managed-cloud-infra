@@ -1,0 +1,25 @@
+# Certificate for the HTTPS listener; seeded into GCP Secret Manager
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gateway-tls
+  namespace: istio-system
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: gcp-secret-manager
+    kind: ClusterSecretStore
+  target:
+    name: gateway-tls
+    creationPolicy: Owner
+    template:
+      type: kubernetes.io/tls
+  data:
+    - secretKey: tls.crt
+      remoteRef:
+        key: gateway-tls
+        property: crt
+    - secretKey: tls.key
+      remoteRef:
+        key: gateway-tls
+        property: key

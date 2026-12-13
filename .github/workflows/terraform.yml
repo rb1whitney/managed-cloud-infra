@@ -1,0 +1,70 @@
+name: 'Terraform CI'
+on:
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_VERSION: "0.76.2"
+  TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
+
+jobs:
+  plan:
+    name: Terraform Validate (AWS & GCP)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+      - name: Validate AWS workspace
+        run: |
+          terraform -chdir=workspaces/aws init -backend=false -input=false
+          terraform -chdir=workspaces/aws validate
+      - name: Validate GCP workspace
+        run: |
+          terraform -chdir=workspaces/gcp init -backend=false -input=false
+          terraform -chdir=workspaces/gcp validate
+
+  security-audit:
+    name: Trivy Terraform Config Audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-tf-${{ env.TRIVY_VERSION }}-${{ hashFiles('.trivyignore.yaml') }}
+          restore-keys: trivy-tf-${{ env.TRIVY_VERSION }}-
+      - name: Install Trivy ${{ env.TRIVY_VERSION }}
+        run: |
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sfL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${tarball}" -o "/tmp/${tarball}"
+          echo "${TRIVY_SHA256}  /tmp/${tarball}" | sha256sum -c -
+          tar -xzf "/tmp/${tarball}" -C /usr/local/bin trivy
+          rm -f "/tmp/${tarball}"
+      - name: Run Trivy Terraform Config Audit (SARIF)
+        run: |
+          trivy config \
+            --cache-dir "${RUNNER_TEMP}/trivy-cache" \
+            --ignorefile .trivyignore.yaml \
+            --severity HIGH,CRITICAL \
+            --format sarif \
+            --output trivy-terraform.sarif \
+            --exit-code 0 \
+            workspaces
+      - name: Upload Terraform SARIF
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          sarif_file: trivy-terraform.sarif
+          category: trivy-terraform

@@ -1,0 +1,103 @@
+# EKS override on top of values.yaml. Cluster-specific inputs (VPC, role ARNs, source CIDR)
+# come from bin/render_aws_values.sh and are never committed.
+apps:
+  istio-cni:
+    valuesObject:
+      global:
+        platform: ""
+      cni:
+        cniBinDir: /opt/cni/bin
+        cniConfDir: /etc/cni/net.d
+  aws-load-balancer-controller:
+    enabled: true
+    namespace: kube-system
+    repoURL: https://aws.github.io/eks-charts
+    chart: aws-load-balancer-controller
+    repoVersion: 3.7.0
+    syncWave: -48
+    valuesObject:
+      replicaCount: 1
+      serviceAccount:
+        create: true
+        name: aws-load-balancer-controller
+  istio-gateway:
+    valuesObject:
+      service:
+        # replaces the chart list, which also publishes the 15021 status port on the load balancer
+        ports:
+          - name: http2
+            port: 80
+            targetPort: 80
+            protocol: TCP
+          - name: https
+            port: 443
+            targetPort: 443
+            protocol: TCP
+        annotations:
+          service.beta.kubernetes.io/aws-load-balancer-type: external
+          service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+          service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+  # Log shipping for CloudWatch metrics and alarms (log group name and role come from the render script)
+  aws-for-fluent-bit:
+    enabled: true
+    namespace: amazon-cloudwatch
+    repoURL: https://aws.github.io/eks-charts
+    chart: aws-for-fluent-bit
+    repoVersion: 0.2.1
+    syncWave: -24
+    valuesObject:
+      serviceAccount:
+        create: true
+        name: fluent-bit
+      filter:
+        mergeLog: "On"
+        mergeLogKey: log_processed
+      additionalFilters: |
+        [FILTER]
+            Name    grep
+            Match   kube.*
+            Exclude log /(healthz|readyz)|kube-probe
+      # OOM kills appear only in the kernel journal, not in container logs
+      additionalInputs: |
+        [INPUT]
+            Name            systemd
+            Tag             host.kernel
+            Systemd_Filter  _TRANSPORT=kernel
+            # read the directory: the container has no machine-id to locate the host journal
+            Path            /var/log/journal
+            DB              /var/log/flb_journal.db
+            Read_From_Tail  On
+      volumes:
+        - name: varlog
+          hostPath:
+            path: /var/log
+        - name: varlibdockercontainers
+          hostPath:
+            path: /var/lib/docker/containers
+      volumeMounts:
+        - name: varlog
+          mountPath: /var/log
+        - name: varlibdockercontainers
+          mountPath: /var/lib/docker/containers
+          readOnly: true
+  # Parity with GCP dev: every other addon in values.yaml stays enabled.
+  # Region, KMS key and role ARN for OpenBao come from bin/render_aws_values.sh.
+  openbao:
+    valuesObject:
+      server:
+        ha:
+          replicas: 1
+        dataStorage:
+          storageClass: gp3
+  trivy-operator:
+    valuesObject:
+      serviceAccount:
+        create: true
+        name: trivy-operator
+      operator:
+        scanJobsConcurrentLimit: 2
+      trivyOperator:
+        scanJobAutomountServiceAccountToken: true
+      trivy:
+        command: image
+        insecureRegistries: {}

@@ -1,0 +1,31 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: three-service-mesh
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - env: aws
+            cluster: https://EKS_CLUSTER_ENDPOINT
+          - env: gcp
+            cluster: https://GKE_CLUSTER_ENDPOINT
+  template:
+    metadata:
+      name: "three-service-mesh-{{env}}"
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/rb1whitney/managed-cloud-infra.git
+        targetRevision: HEAD
+        path: "gitops-platform/fleet/apps/overlays/{{env}}"
+      destination:
+        server: "{{cluster}}"
+        namespace: cloud-boot-app
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

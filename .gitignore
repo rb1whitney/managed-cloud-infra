@@ -1,0 +1,46 @@
+# Terraform state files
+*.tfstate
+*.tfstate.backup
+
+# Terraform plan files
+*.tfplan
+
+# Terraform provider lock files
+.terraform.lock.hcl
+
+# Terraform log files
+crash.log
+*.log
+
+# Local Terraform directories
+.terraform/
+
+# Override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# CLI configuration files
+.terraformrc
+terraform.rc
+
+# Local variables
+*.tfvars
+# Environment profiles hold no secrets and must be versioned
+!workspaces/aws/envs/*.tfvars
+!workspaces/gcp/envs/*.tfvars
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Local plan files
+tfplan
+
+# Live cluster and Cloud Asset Inventory dumps
+graphify-out/unified-graph.json
+graphify-out/gcp-unified-graph.json
+
+# Live AWS graphs hold account IDs and ARNs
+graphify-out/aws-*.json

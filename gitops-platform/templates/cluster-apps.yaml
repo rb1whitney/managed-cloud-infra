@@ -1,0 +1,37 @@
+{{- range $name, $app := .Values.apps }}
+{{- if ne (toString $app.enabled) "false" }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $name }}
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "{{ $app.syncWave | default 0 }}"
+spec:
+  project: default
+  source:
+    repoURL: {{ $app.repoURL }}
+    targetRevision: {{ $app.repoVersion | quote }}
+    {{- if $app.chart }}
+    chart: {{ $app.chart }}
+    {{- else }}
+    path: {{ $app.path }}
+    {{- end }}
+    {{- if $app.valuesObject }}
+    helm:
+      values: |
+{{ $app.valuesObject | toYaml | indent 8 }}
+    {{- end }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $app.namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+{{- end }}
+{{- end }}

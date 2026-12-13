@@ -1,0 +1,13 @@
+apiVersion: platform.managed-cloud.io/v1alpha1
+kind: ThreeServiceMesh
+metadata:
+  name: three-service-mesh-local
+  namespace: cloud-boot-app
+spec:
+  parameters:
+    environment: local
+    size: small
+    namespace: cloud-boot-app
+  compositionSelector:
+    matchLabels:
+      provider: local
