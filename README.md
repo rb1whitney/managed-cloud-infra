@@ -6,7 +6,7 @@ Portable multi-cloud infrastructure (Terraform) + GitOps platform (ArgoCD + Isti
 
 - **Terraform (Layer 1 — Cloud & Cluster Bootstrap)**:
   - `workspaces/local/`: Bootstraps Istio, ESO, OpenBao (`dev` mode + `openbao-bootstrap` Job; secret values come from `bin/generate_secrets.py` and `config/secrets.json`), `cloud-boot-app` namespace (`istio-injection=enabled`), and ArgoCD `Application`.
-  - `workspaces/aws/`: VPC (2-AZ public/private subnets, per-AZ NAT), private EKS (`1.31`), IRSA roles, ECR (`edge-gateway`, `cloud-boot-app`, `audit-service`), Secrets Manager secrets, and zero-ingress `t4g.nano` **SSM Bastion**.
+  - `workspaces/aws/`: VPC (2-AZ public/private subnets; one NAT in dev, per-AZ NAT in staging/prod), EKS (`1.31`; private endpoint in prod, public endpoint limited to operator CIDRs in dev/staging), IRSA roles, ECR (`edge-gateway`, `cloud-boot-app`, `audit-service`), Secrets Manager secrets, and zero-ingress `t4g.nano` **SSM Bastion**.
   - `workspaces/gcp/`: Required GCP APIs + service identity, VPC + Cloud NAT, KMS, Artifact Registry, Workload Identity, and GKE Autopilot.
 - **ArgoCD + Kustomize (Layer 2 — Portable Platform & Workloads)**:
   - `gitops-platform/`: App-of-Apps Helm chart (`istio-base`, `istio-cni`, `istiod`, `istio-gateway`, `gatekeeper`, `external-secrets`, `openbao`, `alloy`, `prometheus`, `jaeger`, `grafana`, `kiali`).
@@ -120,6 +120,26 @@ kubectl kustomize gitops-platform/fleet/apps/overlays/local > /dev/null
 kubectl kustomize gitops-platform/fleet/apps/overlays/aws > /dev/null
 kubectl kustomize gitops-platform/fleet/apps/overlays/gcp > /dev/null
 ```
+
+## Status and Known Gaps
+
+This is a learning platform built on a GCP Free Trial and an AWS Free plan, not a production reference. Each environment was deployed, verified with `bin/verify_deployment.py`, and torn down. The gaps below are known and open:
+
+**Security**
+- **Public control planes in dev/staging.** GKE and EKS API endpoints are reachable from the internet, limited to operator CIDRs (`/24` or narrower; `0.0.0.0/0` is rejected). Only `prod.tfvars` makes them private, and the SSM bastion is off outside prod.
+- **Plain-HTTP gateway on GCP.** The base Istio `Gateway` listens on HTTP; only the AWS overlays add HTTPS, with a self-signed certificate.
+- **Crossplane has broad Secret access.** It runs with the chart's default RBAC, which can read Secrets cluster-wide.
+- **No admission policy or in-cluster vault on GCP staging.** Gatekeeper, OpenBao, Crossplane and the self-hosted observability stack are disabled in `values-gcp-staging.yaml` to fit the Free Trial's two-node SSD quota (self-hosted Istio is replaced by Google's managed mesh).
+- **Accepted scanner findings.** `.trivyignore.yaml` lists each Trivy exception with its reason and expiry date.
+
+**Reliability**
+- **Not tested:** node drain, zone failure, sustained load, and AWS staging.
+- **Single NAT gateway in AWS dev.** If that zone fails, all outbound traffic stops.
+- **PostgreSQL in dev is a single pod** with no backups or failover.
+
+**Portability**
+- **Rendered values are placeholders.** `AWS_ACCOUNT_ID`, `GCP_PROJECT_ID` and the cluster endpoints are filled in at deploy time by `bin/render_cloud_overlays.sh`; never commit the rendered files (`tests/test_public_release_hygiene.py` enforces this). Feeding them straight from Terraform outputs is not done yet.
+- **Mesh policy is per cloud.** GCP's managed mesh uses the `PROJECT_ID.svc.id.goog` trust domain, so `AuthorizationPolicy` principals differ from the `cluster.local` used locally and on AWS.
 
 ## License
 MIT
