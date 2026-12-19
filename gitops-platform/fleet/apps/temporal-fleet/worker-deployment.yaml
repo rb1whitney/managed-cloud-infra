@@ -1,0 +1,71 @@
+# Required for testing AI Temporal workloads (temporary ephemeral worker fleet).
+# Override image tag via Kustomize images/patch and set FACTORY_ARTIFACT_BUCKET
+# to terraform output temporal_artifacts_bucket_name before enabling.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: factory-orchestrator-worker
+  namespace: temporal
+  labels:
+    app.kubernetes.io/name: factory-orchestrator-worker
+    app.kubernetes.io/part-of: factory-orchestrator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: factory-orchestrator-worker
+      app.kubernetes.io/part-of: factory-orchestrator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: factory-orchestrator-worker
+        app.kubernetes.io/part-of: factory-orchestrator
+    spec:
+      # Bound to Workload Identity for GCS artifact offload (keep SA token mounted)
+      serviceAccountName: temporal-worker
+      nodeSelector:
+        cloud.google.com/gke-spot: "true"
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: us-central1-docker.pkg.dev/REPLACE_GCP_PROJECT_ID/three-service-mesh-dev-apps/factory-orchestrator-worker:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            # Matches PodMonitoring factory-orchestrator-worker endpoint port
+            - name: metrics
+              containerPort: 9091
+              protocol: TCP
+          env:
+            - name: TEMPORAL_ADDRESS
+              value: temporal-frontend.temporal.svc.cluster.local:7233
+            - name: TEMPORAL_NAMESPACE
+              value: default
+            - name: TEMPORAL_METRICS_BIND
+              value: 0.0.0.0:9091
+            # Placeholder: set to GCS bucket from terraform output temporal_artifacts_bucket_name
+            - name: FACTORY_ARTIFACT_BUCKET
+              value: ""
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1024Mi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi

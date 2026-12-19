@@ -48,8 +48,9 @@ Executed once with personal GCP credentials (`gcloud auth application-default lo
 | `google_project_service.bootstrap` | Bootstrap APIs | `cloudresourcemanager`, `serviceusage`, `iam`, `billingbudgets`, `storage` |
 | `google_billing_budget.dev` | Spend guardrails | `$50/mo` default threshold with alerts at `25%`, `50%`, and `100%` |
 | `google_storage_bucket.tfstate` | Remote Terraform state | `us-central1`, `uniform_bucket_level_access = true`, `public_access_prevention = "enforced"`, versioning + keep-5 lifecycle |
-| `google_service_account.terraform_deployer` | Least-privilege deployer | Scoped `storage.objectAdmin` on state bucket + project roles (`compute.networkAdmin`, `container.admin`, `artifactregistry.admin`, `cloudkms.admin`, `gkehub.admin`, `iam.serviceAccountAdmin`, `resourcemanager.projectIamAdmin`, `serviceusage.serviceUsageAdmin`, `secretmanager.admin`, `logging.configWriter`, `monitoring.editor`) |
-| `google_service_account_iam_member.developer_impersonation` | Keyless auth | Grants `roles/iam.serviceAccountTokenCreator` to developer email |
+| `google_service_account.terraform_deployer` | Least-privilege deployer | Scoped `storage.objectAdmin` on state bucket + project roles (`compute.networkAdmin`, `compute.securityAdmin`, `container.admin`, `artifactregistry.admin`, `cloudkms.admin`, `gkehub.admin`, `iam.serviceAccountAdmin`, `serviceusage.serviceUsageAdmin`, `logging.configWriter`, `monitoring.editor`, `binaryauthorization.policyEditor`, `cloudsql.admin`, `servicenetworking.networksAdmin`, `storage.admin`) + conditional `resourcemanager.projectIamAdmin` (`delegated-workload-roles-only` `hasOnly` allowlist of 10 least-privilege workload/node roles) |
+| `google_service_account_iam_member.developer_impersonation` | Time-bound keyless auth | Grants `roles/iam.serviceAccountTokenCreator` to developer email with IAM condition `request.time < timestamp(var.impersonation_expiry_rfc3339)` (default `2027-01-01T00:00:00Z`) |
+| `google_service_account_iam_member.ci_wif_impersonation` | Optional CI WIF auth | Grants `roles/iam.workloadIdentityUser` to `var.ci_wif_principal` when set |
 
 ### 3.1 Future-Proofing: TFE / TFC Dynamic Provider Credentials (GCP WIF)
 To graduate from local ADC impersonation to CI/CD in Terraform Enterprise (TFE) or Terraform Cloud (TFC) with zero static JSON keys, use **Dynamic Provider Credentials (DPC)** via OIDC Workload Identity Federation:
@@ -73,9 +74,10 @@ To graduate from local ADC impersonation to CI/CD in Terraform Enterprise (TFE) 
 Enables `compute`, `container`, `cloudkms`, `artifactregistry`, `secretmanager`, `binaryauthorization`, `gkehub`, `mesh`, `cloudasset`, `iam`, `logging`, and `monitoring`, and provisions `google_project_service_identity.container` (`container.googleapis.com`) before KMS IAM bindings execute.
 
 ### 4.2 Networking (`modules/gcp/vpc.tf`)
-- **VPC & Subnet**: Custom VPC (`auto_create_subnetworks = false`) with regional subnet `10.10.0.0/24`, `private_ip_google_access = true`, and VPC Flow Logs (`INTERVAL_5_SEC`, `0.05` sampling in dev / `0.5` in prod to control logging spend, `INCLUDE_ALL_METADATA`).
+- **VPC & Subnet**: Custom VPC (`auto_create_subnetworks = false`) with regional subnet `10.20.0.0/24` (`modules/gcp/variables.tf` and `workspaces/gcp/envs/dev.tfvars`; `workspaces/gcp/variables.tf` defaults to `10.10.0.0/24` if unoverridden), `private_ip_google_access = true`, and VPC Flow Logs (`INTERVAL_5_SEC`, `0.05` sampling in dev / `0.5` in prod to control logging spend, `INCLUDE_ALL_METADATA`).
 - **Secondary Ranges**: `gke-pods` (`10.100.0.0/16`) and `gke-services` (`10.101.0.0/16`).
-- **Cloud NAT**: `AUTO_ONLY` IP allocation, `enable_dynamic_port_allocation = true`, `min_ports_per_vm = 64`, and `ERRORS_ONLY` NAT logging to prevent SNAT exhaustion during image pulls.
+- **Cloud NAT**: `AUTO_ONLY` IP allocation, `enable_dynamic_port_allocation = true`, `min_ports_per_vm = 64`, and `ERRORS_ONLY` NAT logging (`log_config.filter = "ERRORS_ONLY"`) to prevent SNAT exhaustion while controlling logging ingestion cost.
+- **Default-Deny Egress & Dataplane V2 (`NetworkPolicy`)**: Priority `65534` `deny_all_egress` rule (`0.0.0.0/0`, `INCLUDE_ALL_METADATA` logging) paired with explicit allows for internal VPC CIDRs (`1000`), Private Google APIs `199.36.153.8/30` and `199.36.153.4/30` (`1010`), and metadata server `169.254.169.254/32` (`1020`). GKE Autopilot enforces Kubernetes `NetworkPolicy` natively via Dataplane V2 (`ADVANCED_DATAPATH`, Cilium), so namespace-scoped policies remain authoritative where Autopilot-managed node tags/SAs prevent tag-targeted VPC firewall rules.
 
 #### Network Connectivity Matrix (GKE Control Plane Access)
 | Mode | `enable_private_endpoint` | `master_authorized_cidrs` | Reachability |
@@ -83,16 +85,21 @@ Enables `compute`, `container`, `cloudkms`, `artifactregistry`, `secretmanager`,
 | **Dev (Default)** | `false` | Operator/CI `/32` CIDR + `10.0.0.0/8` | Direct `kubectl` & Terraform from authorized IP; blocked for all other public IPs |
 | **Hardened Prod** | `true` | `10.0.0.0/8` only | Accessible solely via VPC Bastion / IAP tunnel or Cloud VPN |
 
-### 4.3 GKE Autopilot, KMS & Fleet (`modules/gcp/main.tf`, `vpc.tf`, `fleet.tf`)
-- **GKE Autopilot**: Private worker nodes (`enable_private_nodes = true`), `REGULAR` release channel, parameterized `master_authorized_networks_config` (`var.master_authorized_cidrs`), Binary Authorization (`PROJECT_SINGLETON_POLICY_ENFORCE`), and `issue_client_certificate = false`.
+### 4.3 GKE Autopilot Hardening, KMS & Fleet (`modules/gcp/main.tf`, `vpc.tf`, `fleet.tf`)
+- **Minimal Node Service Account**: Replaces the default Compute Engine service account (`roles/editor`) with dedicated `google_service_account.gke_nodes` (`<project<=12>-<env<=6>-gke-node`) bound to 5 minimal roles (`roles/logging.logWriter`, `roles/monitoring.metricWriter`, `roles/monitoring.viewer`, `roles/stackdriver.resourceMetadata.writer`, `roles/artifactregistry.reader`). Wired via `node_config.service_account` (Autopilot rejects `cluster_autoscaling.auto_provisioning_defaults.service_account` on `UpdateCluster` with HTTP 400).
+- **Security Posture Scanning**: `security_posture_config` enables `mode = "BASIC"` and `vulnerability_mode = "VULNERABILITY_BASIC"` for built-in workload configuration and CVE scanning.
+- **GKE Autopilot Core**: Private worker nodes (`enable_private_nodes = true`), `REGULAR` release channel, parameterized `master_authorized_networks_config` (`var.master_authorized_cidrs`), `deletion_protection` (default `true`; set `false` only for ephemeral dev), and `issue_client_certificate = false`.
+- **Binary Authorization**: Cluster enforces `PROJECT_SINGLETON_POLICY_ENFORCE`. When `enable_temporal_binauthz_allowlist = true`, `modules/gcp/temporal.tf` deploys `google_binary_authorization_policy.temporal_allowlist` with `default_admission_rule.evaluation_mode = "ALWAYS_DENY"` (`ENFORCED_BLOCK_AND_AUDIT_LOG`) and a 12-pattern registry allowlist covering GKE/GMP/CSM (`gke.gcr.io/*`, `gcr.io/gke-release/*`, `us-docker.pkg.dev/gke-release/*`, `${var.region}-artifactregistry.gcr.io/gke-release/*`), regional Artifact Registry apps, `docker.io/temporalio/*`, `docker.io/bitnami/*`, `docker.io/library/postgres`, `docker.io/library/postgres:*`, `docker.io/aquasec/*`, `ghcr.io/aquasecurity/*`, and `registry.k8s.io/*`.
 - **Cloud KMS Isolation**: Dedicated `gke-key` (bound to `container-engine-robot` service identity for etcd `database_encryption`) and separate `openbao-key` (`rotation_period = 7776000s`).
 - **Fleet & Managed Cloud Service Mesh**: Registers cluster in `google_gke_hub_membership` (`ConfigManagement` omitted so ArgoCD remains the single GitOps engine) and enables `google_gke_hub_feature.mesh` (`servicemesh`, `MANAGEMENT_AUTOMATIC` -> `asm-managed` via Traffic Director).
 
 ### 4.4 Artifact Registry & Workload Identity (`modules/gcp/artifact_registry.tf`, `workload_roles.tf`)
 - **Artifact Registry**: Regional `DOCKER` repository (`three-service-mesh-dev-apps`) with `immutable_tags = true` and a keep-10 `cleanup_policies` rule.
 - **Workload Identity** (30-char GCP SA `account_id` cap; `depends_on = [google_container_cluster.autopilot_cluster]` ensures `svc.id.goog` pool exists first):
-  - `<project>-eso-wi` GSA bound to `external-secrets/external-secrets` KSA (`iam.gke.io/gcp-service-account` annotation) with `roles/secretmanager.secretAccessor`.
+  - `<project>-eso-wi` GSA bound to `external-secrets/external-secrets` KSA with `roles/secretmanager.secretAccessor` scoped by IAM condition `resource.name.startsWith("projects/${var.project_id}/secrets/${var.project_name}-${var.environment}-")`.
   - `<project>-openbao-wi` GSA bound to `openbao/openbao` KSA with `roles/cloudkms.cryptoKeyEncrypterDecrypter` on `openbao-key`.
+  - `<project>-trivy-wi` GSA bound to `trivy-system/trivy-operator` KSA with `roles/artifactregistry.reader` on the regional apps repository (zero paid Artifact Analysis).
+  - Opt-in Temporal Workload Identity GSAs (created only when respective toggles are `true`): `temp-srv-wi` (`temporal/temporal-server`, `roles/cloudsql.client`) and `temp-wrk-wi` (`temporal/temporal-worker`, `roles/storage.objectUser` on the artifacts bucket).
 - **Provider Ordering**: `google_artifact_registry_repository.apps` and `google_kms_key_ring.gke` declare `depends_on = [google_project_service.required]` to prevent `SERVICE_DISABLED` race conditions on fresh projects.
 
 ---
@@ -188,7 +195,59 @@ Run `./bin/pre_destroy_gcp.sh` before `terraform destroy` in `workspaces/gcp` to
 
 ---
 
-## 8. Prerequisites, Verification & CI/CD
+## 8. Opt-In AI Temporal Workload Architecture
+AI Temporal orchestration workloads (`factory-orchestrator` and Temporal Helm chart `0.72.0`) run optionally on the same GKE Autopilot foundation. Every Terraform resource and GitOps application defaults to `false` so baseline three-service mesh deployments incur zero Temporal spend. For full hardening rationale, empirical live-cluster findings, FinOps roadmap, and day-2 teardown commands, see [temporal_gcp_architecture_and_runbook.md](./temporal_gcp_architecture_and_runbook.md).
+
+```mermaid
+flowchart TB
+    subgraph GKE["GKE Autopilot (temporal namespace, PSA baseline/warn restricted)"]
+        TWeb["temporal-web (KSA: temporal-web, :8080)"]
+        TAdmin["temporal-admintools (KSA: temporal-admintools)"]
+        TServer["Temporal Server (frontend/history/matching/worker, :7233 gRPC, :9090 metrics)"]
+        Worker["factory-orchestrator-worker (Spot, KSA: temporal-worker, :9091 SDK metrics)"]
+        Omes["temporal-omes-smoke Job (Spot, docker.io/temporalio/omes:v0.5.0)"]
+        GMP["GMP Collector (PodMonitoring :9090 and :9091)"]
+    end
+
+    subgraph GCPServices["Opt-In GCP Services (All default = false)"]
+        SQL["Cloud SQL PG16 (PSA /24, ENCRYPTED_ONLY, PD_SSD 20-50GB)"]
+        GCS["GCS Artifacts Bucket (UBLA, PAP enforced, 7d delete)"]
+        BinAuth["BinAuthz Policy (ALWAYS_DENY, 12-pattern allowlist)"]
+        Dash["Cloud Monitoring Dashboard (temporal-stress-overview)"]
+    end
+
+    TWeb --> TServer
+    TAdmin --> TServer
+    Worker --> TServer
+    Omes --> TServer
+    TServer -->|"TCP 5432 TLS (PSA peering)"| SQL
+    Worker -->|"Workload Identity (temp-wrk-wi)"| GCS
+    GMP -->|"Scrape /metrics (30s)"| TServer
+    GMP -->|"Scrape /metrics (30s)"| Worker
+    GMP --> Dash
+    BinAuth -.->|"Admits images"| GKE
+```
+
+### 8.1 Toggle Matrix (All Default `false`)
+| Layer | Toggle | Default | Provisions / Controls |
+| :--- | :--- | :--- | :--- |
+| Terraform | `enable_temporal_cloudsql` | `false` | `sqladmin` + `servicenetworking` APIs, `/24` PSA range & peering, Cloud SQL PG16 (`db-custom-2-7680`, `ENCRYPTED_ONLY`, `disk_autoresize = true`, `disk_autoresize_limit = 50`, `temporal` + `temporal_visibility` DBs), `temp-srv-wi` (`roles/cloudsql.client`), egress firewall priority `1030` (`TCP 5432`) |
+| Terraform | `enable_temporal_artifacts_bucket` | `false` | Regional GCS bucket `<project_id>-temporal-artifacts` (`uniform_bucket_level_access = true`, `public_access_prevention = "enforced"`, 7-day delete lifecycle, `force_destroy` non-prod), `temp-wrk-wi` (`roles/storage.objectUser`) |
+| Terraform | `enable_temporal_binauthz_allowlist` | `false` | `google_binary_authorization_policy.temporal_allowlist` (`ALWAYS_DENY`, `ENFORCED_BLOCK_AND_AUDIT_LOG`, 12 patterns) + egress firewall priority `1040` (`TCP 443` via Cloud NAT) |
+| Terraform | `enable_temporal_observability` | `false` | `google_monitoring_dashboard.temporal_stress` (Temporal CPU, memory, OOM log metric, GMP `prometheus.googleapis.com/service_requests/counter`) |
+| GitOps / Helm | `apps.temporal.enabled` | `false` | Temporal Helm chart `0.72.0` (`syncWave: -10`), per-component `containerSecurityContext` on all 6 components, `standard-rwo` `10Gi` PVC (when Cloud SQL is off), Spot worker selector on GCP |
+| GitOps / Helm | `apps.temporal-monitoring.enabled` | `false` | GMP `PodMonitoring` CRDs (`syncWave: -5`) scraping Temporal server (`:9090`, narrowed to `frontend`/`history`/`matching`/`worker`) and `factory-orchestrator-worker` (`:9091`) |
+| GitOps / Helm | `apps.temporal-fleet.enabled` | `false` | Namespace PSA labels, 7 Dataplane V2 `NetworkPolicy` manifests, Spot `factory-orchestrator-worker` Deployment, and `temporal-omes-smoke` Job (`syncWave: 0`) |
+
+### 8.2 Key Integration Boundaries
+- **Cloud SQL PG16 (PSA/TLS)**: Disables public IPv4 (`ipv4_enabled = false`), enforces `ssl_mode = "ENCRYPTED_ONLY"`, caps disk autoscaling at `50 GB`, and sets `deletion_protection = (var.environment == "prod")`. In-cluster PostgreSQL remains available via `standard-rwo` PVC (`10Gi`) when `enable_temporal_cloudsql = false` to avoid consuming GCP Free Trial `250 GB` `SSD_TOTAL_GB` quota.
+- **GCS Artifacts Bucket**: Offloads multi-worker artifacts via `temp-wrk-wi` Workload Identity (`roles/storage.objectUser`), enforcing uniform bucket-level access, public access prevention, and 7-day automatic deletion.
+- **GMP `PodMonitoring` (`:9090` / `:9091`)**: Temporal server `0.72.0` exposes unprefixed `service_requests` metrics on `:9090/metrics`; `factory-orchestrator` binds `temporalio.runtime.Runtime` Prometheus telemetry to `TEMPORAL_METRICS_BIND` (`0.0.0.0:9091` in cluster, default empty locally so tests never bind a port).
+- **Operational CLI (`skill-temporal`)**: `.agent/skills/skill-temporal/scripts/temporal_fleet.py` provides read-only `status`, `inventory`, `metrics`, `smoke`, `workflow`, `ui` (`8233:8080`), and propose-only `up`/`down` command printers.
+
+---
+
+## 9. Prerequisites, Verification & CI/CD
 | Tool | Minimum Version | Role |
 | :--- | :--- | :--- |
 | `gcloud` | `>= 470.0.0` | ADC login, billing, GKE credentials |

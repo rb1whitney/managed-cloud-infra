@@ -431,3 +431,103 @@ apps:
         limits:
           cpu: 250m
           memory: 256Mi
+
+  # Required for testing AI Temporal workloads (flip enabled: true for stress runs).
+  # Uses standard-rwo PVC to avoid GCP Free Trial 250GB SSD_TOTAL_GB quota;
+  # disable in-cluster postgresql when enable_temporal_cloudsql = true.
+  temporal:
+    enabled: false
+    namespace: temporal
+    repoURL: https://go.temporal.io/helm-charts
+    chart: temporal
+    repoVersion: 0.72.0
+    syncWave: -10
+    valuesObject:
+      server:
+        metrics:
+          prometheus:
+            timerType: histogram
+        # Minimal baseline for frontend/history/matching/worker; scale for stress runs
+        replicaCount: 1
+        # temporal-0.72.0 uses server.securityContext for PodSecurityContext;
+        # container hardening must be set per component via containerSecurityContext.
+        frontend:
+          containerSecurityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+        history:
+          containerSecurityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+        matching:
+          containerSecurityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+        worker:
+          containerSecurityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      cassandra:
+        enabled: false
+      elasticsearch:
+        enabled: false
+      prometheus:
+        enabled: false
+      grafana:
+        enabled: false
+      postgresql:
+        # Disable when enable_temporal_cloudsql = true
+        enabled: true
+        primary:
+          persistence:
+            # standard-rwo avoids GCP Free Trial 250GB SSD_TOTAL_GB quota
+            storageClass: standard-rwo
+            size: 10Gi
+      web:
+        enabled: true
+        # temporal-0.72.0 ignores web.serviceAccount (single top-level serviceAccount key only);
+        # patch Deployment to dedicated temporal-web KSA (automountServiceAccountToken: false)
+        # so web does not inherit temporal-server WI SA.
+        containerSecurityContext:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+      admintools:
+        enabled: true
+        # temporal-0.72.0 ignores admintools.serviceAccount (single top-level serviceAccount key only);
+        # patch Deployment to dedicated temporal-admintools KSA (automountServiceAccountToken: false)
+        # so admintools does not inherit temporal-server WI SA.
+        containerSecurityContext:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+
+  # Required for testing AI Temporal workloads (GKE Managed Service for Prometheus PodMonitoring).
+  # Scrapes Temporal server (:9090) and factory-orchestrator AI worker SDK (:9091).
+  temporal-monitoring:
+    enabled: false
+    namespace: temporal
+    repoURL: https://github.com/rb1whitney/managed-cloud-infra.git
+    repoVersion: main
+    path: gitops-platform/fleet/apps/addons/temporal-monitoring
+    syncWave: -5
+
+  # Required for testing AI Temporal workloads (temporary ephemeral worker fleet).
+  # Deploys Spot factory-orchestrator-worker and temporal-omes-smoke Job; keep false when idle.
+  temporal-fleet:
+    enabled: false
+    namespace: temporal
+    repoURL: https://github.com/rb1whitney/managed-cloud-infra.git
+    repoVersion: main
+    path: gitops-platform/fleet/apps/temporal-fleet
+    syncWave: 0

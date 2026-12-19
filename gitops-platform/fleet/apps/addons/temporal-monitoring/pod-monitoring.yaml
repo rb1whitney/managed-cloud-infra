@@ -1,0 +1,40 @@
+# Required for testing AI Temporal workloads: GKE Managed Service for Prometheus (GMP)
+# scrape configs for Temporal server (:9090) and factory-orchestrator AI worker SDK (:9091).
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata:
+  name: temporal-server
+  namespace: temporal
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: temporal
+    # Narrow scrape to server components exposing :9090 metrics (excludes web, admintools, schema-1)
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - frontend
+          - history
+          - matching
+          - worker
+  endpoints:
+    # Temporal server Prometheus metrics endpoint (port 9090)
+    - port: metrics
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata:
+  name: factory-orchestrator-worker
+  namespace: temporal
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: factory-orchestrator
+  endpoints:
+    # factory-orchestrator AI worker SDK Prometheus metrics endpoint (port 9091)
+    - port: metrics
+      path: /metrics
+      interval: 30s

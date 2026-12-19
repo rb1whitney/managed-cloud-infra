@@ -67,3 +67,27 @@ variable "master_authorized_cidrs" {
     display_name = "internal-network"
   }]
 }
+
+variable "enable_temporal_cloudsql" {
+  description = "Required for testing AI Temporal workloads against managed Cloud SQL PostgreSQL 16 (leave false for in-cluster Postgres)"
+  type        = bool
+  default     = false
+}
+
+variable "enable_temporal_artifacts_bucket" {
+  description = "Required for testing AI Temporal workloads with Step 7 multi-worker shared GCS artifact offload"
+  type        = bool
+  default     = false
+}
+
+variable "enable_temporal_binauthz_allowlist" {
+  description = "Required for testing AI Temporal workloads when Binary Authorization blocks temporalio/* images"
+  type        = bool
+  default     = false
+}
+
+variable "enable_temporal_observability" {
+  description = "Required for testing AI Temporal workloads with Cloud Monitoring + GMP stress dashboard"
+  type        = bool
+  default     = false
+}
