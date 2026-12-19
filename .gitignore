@@ -44,3 +44,6 @@ graphify-out/gcp-unified-graph.json
 
 # Live AWS graphs hold account IDs and ARNs
 graphify-out/aws-*.json
+
+# Charts downloaded by bin/fetch_istio_charts.sh
+workspaces/local/.charts/

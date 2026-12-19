@@ -1,3 +1,8 @@
+locals {
+  # Run bin/fetch_istio_charts.sh first
+  istio_charts = "${path.module}/.charts/istio-1.30.8"
+}
+
 resource "helm_release" "argocd" {
   count            = var.install_argocd ? 1 : 0
   name             = "argo"
@@ -11,37 +16,55 @@ resource "helm_release" "argocd" {
 
 resource "helm_release" "istio_base" {
   name             = "istio-base"
-  repository       = "https://istio-release.storage.googleapis.com/charts"
-  chart            = "base"
+  chart            = "${local.istio_charts}/base"
   version          = "1.30.8"
   namespace        = "istio-system"
   create_namespace = true
   wait             = true
 }
 
-resource "helm_release" "istiod" {
-  name       = "istiod"
-  repository = "https://istio-release.storage.googleapis.com/charts"
-  chart      = "istiod"
-  version    = "1.30.8"
-  namespace  = "istio-system"
-  wait       = true
+# Sets up pod traffic redirection on the node. Without it every pod gets an istio-init container that
+# needs NET_ADMIN, which the namespace's "restricted" Pod Security level rejects.
+resource "helm_release" "istio_cni" {
+  name      = "istio-cni"
+  chart     = "${local.istio_charts}/istio-cni"
+  version   = "1.30.8"
+  namespace = "istio-system"
+  wait      = true
 
   set {
-    name  = "meshConfig.accessLogFile"
-    value = "/dev/stdout"
+    name  = "global.platform"
+    value = "k3s"
   }
 
   depends_on = [helm_release.istio_base]
 }
 
+resource "helm_release" "istiod" {
+  name      = "istiod"
+  chart     = "${local.istio_charts}/istio-control/istio-discovery"
+  version   = "1.30.8"
+  namespace = "istio-system"
+  wait      = true
+
+  set {
+    name  = "meshConfig.accessLogFile"
+    value = "/dev/stdout"
+  }
+  set {
+    name  = "pilot.cni.enabled"
+    value = "true"
+  }
+
+  depends_on = [helm_release.istio_cni]
+}
+
 resource "helm_release" "istio_gateway" {
-  name       = "istio-gateway"
-  repository = "https://istio-release.storage.googleapis.com/charts"
-  chart      = "gateway"
-  version    = "1.30.8"
-  namespace  = "istio-system"
-  wait       = true
+  name      = "istio-gateway"
+  chart     = "${local.istio_charts}/gateway"
+  version   = "1.30.8"
+  namespace = "istio-system"
+  wait      = true
 
   set {
     name  = "service.type"
@@ -141,7 +164,11 @@ resource "kubernetes_namespace_v1" "cloud_boot_app" {
   metadata {
     name = "cloud-boot-app"
     labels = {
-      "istio-injection" = "enabled"
+      # Same labels as the GitOps base, so Terraform and ArgoCD do not undo each other
+      "istio-injection"                    = "enabled"
+      "pod-security.kubernetes.io/enforce" = "restricted"
+      "pod-security.kubernetes.io/audit"   = "restricted"
+      "pod-security.kubernetes.io/warn"    = "restricted"
     }
   }
 }

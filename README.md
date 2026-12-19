@@ -20,19 +20,24 @@ Portable multi-cloud infrastructure (Terraform) + GitOps platform (ArgoCD + Isti
   - **Crossplane v2 (`crossplane/`)**: `XThreeServiceMesh` XRD + Pipeline Mode Compositions (`local`, `aws`, `gcp`) + `ThreeServiceMesh` Claims (`small`/`medium`/`large`).
 
 ## Prerequisites
-- `terraform >= 1.5.0`, `kubectl`, `helm`, `tflint`, `python3`, `go >= 1.22`, `podman` (local image builds)
+- `terraform >= 1.5.0` (`>= 1.7.0` for `workspaces/local-platform`), `kubectl`, `helm`, `tflint`, `jq`, `htpasswd` (local Kargo vars), `python3`, `go >= 1.22`, `podman` (local image builds)
 - Cloud CLIs when deploying to cloud: `aws` + `session-manager-plugin` (AWS), `gcloud` (GCP)
 
 ## Usage
 
 ### 1. Local (`k3s`) End-to-End
+The cluster itself and its shared platform are described in [docs/local_cluster.md](docs/local_cluster.md).
+
 ```bash
 # Build and push local images to cluster registry (localhost:5000)
 make -C apps/edge-gateway image push
 make -C apps/audit-service image push
 
+# Istio charts come from the GitHub release
+bin/fetch_istio_charts.sh
+
 # Bootstrap Istio, ESO, OpenBao, and ArgoCD Application via Terraform
-# Add -var="install_argocd=true" on a brand-new k3s cluster without ArgoCD
+# ArgoCD is installed by workspaces/local-platform (see docs/local_cluster.md); leave install_argocd false
 terraform -chdir=workspaces/local init
 terraform -chdir=workspaces/local plan -out=tfplan
 terraform -chdir=workspaces/local apply tfplan
@@ -51,7 +56,7 @@ kubectl get secret cloud-boot-app-secrets -n cloud-boot-app -o jsonpath='{.data.
 ```
 
 #### GitHub access for the local ArgoCD application
-The repository is private, so ArgoCD needs a credential. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to this repository with **Contents: Read-only**, then paste it at the silent prompt:
+This repository is public, so ArgoCD does not need a credential to pull from it. If you fork it privately, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to your repository with **Contents: Read-only**, then paste it at the silent prompt:
 ```bash
 read -rs GITHUB_TOKEN && printf '%s' "$GITHUB_TOKEN" | kubectl create secret generic managed-cloud-infra-repo -n argocd \
   --from-literal=type=git --from-literal=url=https://github.com/rb1whitney/managed-cloud-infra.git \
@@ -109,16 +114,21 @@ python3 bin/verify_deployment.py gcp
 (cd apps/edge-gateway && go vet ./... && go test -race -v ./...)
 (cd apps/audit-service && python3 -m unittest discover -s tests -v)
 
-# Post-deployment verifier mock tests
+# Post-deployment verifier and local platform tests
 python3 -m unittest tests/test_verify_deployment.py -v
+python3 -m unittest tests/test_local_platform.py -v
 
-# Terraform & Kustomize validation
+# Terraform, Kustomize & script validation
+bin/fetch_istio_charts.sh
 terraform -chdir=workspaces/aws validate && tflint --chdir=modules/aws
 terraform -chdir=workspaces/gcp validate && tflint --chdir=modules/gcp
-terraform -chdir=workspaces/local validate
+terraform -chdir=workspaces/local validate && tflint --chdir=workspaces/local
+terraform -chdir=workspaces/local-platform validate && tflint --chdir=workspaces/local-platform
+kubectl kustomize workspaces/local-platform/manifests > /dev/null
 kubectl kustomize gitops-platform/fleet/apps/overlays/local > /dev/null
 kubectl kustomize gitops-platform/fleet/apps/overlays/aws > /dev/null
 kubectl kustomize gitops-platform/fleet/apps/overlays/gcp > /dev/null
+shellcheck bin/seed_local_platform.sh
 ```
 
 ## Status and Known Gaps

@@ -1,0 +1,9 @@
+gitea:
+  config:
+    server:
+      DOMAIN: gitlab.homelab.internal
+      SSH_DOMAIN: gitlab.homelab.internal
+service:
+  http:
+    loadBalancerIP: 192.168.193.2
+    type: LoadBalancer

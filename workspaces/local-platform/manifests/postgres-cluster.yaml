@@ -1,0 +1,26 @@
+# Grafana's database. The operator writes the login to a Secret in this namespace.
+apiVersion: acid.zalan.do/v1
+kind: postgresql
+metadata:
+  name: postgres-cluster
+  namespace: default
+  labels:
+    team: acid
+spec:
+  databases:
+    grafana: grafana
+  numberOfInstances: 1
+  postgresql:
+    version: '17'
+  resources:
+    limits:
+      cpu: 500m
+      memory: 500Mi
+    requests:
+      cpu: 100m
+      memory: 100Mi
+  teamId: acid
+  users:
+    grafana: []
+  volume:
+    size: 1Gi

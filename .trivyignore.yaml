@@ -22,4 +22,16 @@ misconfigurations:
     paths: ["workspaces/aws-bootstrap/main.tf"]
     statement: "Terraform state bucket uses SSE-S3 with public access blocked, versioning and TLS-only policy; a CMK adds per-request KMS cost with no change in who can read state in a single-account lab."
     expired_at: 2027-06-13
+  - id: KSV-0014
+    paths: ["workspaces/local-platform/manifests/local-registry.yaml", "manifests/local-registry.yaml"]
+    statement: "Local k3s registry stores :local images ephemerally inside the container with no volume; setting readOnlyRootFilesystem and mounting emptyDir changes spec.template, which replaces the pod and wipes pushed images. Deferred until registry storage is persistent or rebuilt."
+    expired_at: 2027-06-19
+  - id: KSV-0024
+    paths: ["workspaces/local-platform/manifests/local-registry.yaml", "manifests/local-registry.yaml"]
+    statement: "Local k3s registry binds hostPort 5000 on the single homelab node for local podman pushes; removing hostPort changes spec.template, replacing the pod and wiping pushed images. Lab-only exception."
+    expired_at: 2027-06-19
+  - id: KSV-0118
+    paths: ["workspaces/local-platform/manifests/local-registry.yaml", "manifests/local-registry.yaml"]
+    statement: "Covers both Deployment and container default securityContext findings on local-registry; editing spec.template replaces the running pod and loses ephemeral :local images. Deferred until registry storage is persistent or rebuilt."
+    expired_at: 2027-06-19
 secrets: []

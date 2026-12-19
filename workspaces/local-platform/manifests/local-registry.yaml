@@ -1,0 +1,26 @@
+# Holds the :local images. No volume: rebuild and push them again if this pod is replaced.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: local-registry
+  namespace: default
+spec:
+  replicas: 1
+  # hostPort 5000 with one replica cannot roll; Recreate avoids deadlock without touching the pod template.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: local-registry
+  template:
+    metadata:
+      labels:
+        app: local-registry
+    spec:
+      containers:
+      - name: registry
+        image: registry:2
+        ports:
+        - containerPort: 5000
+          hostPort: 5000
+          protocol: TCP

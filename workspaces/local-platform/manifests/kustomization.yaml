@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - metallb.yaml
+  - cluster-issuer.yaml
+  - local-registry.yaml
+  - postgres-cluster.yaml
+  # argocd-apps.yaml is applied separately after workspaces/local creates cloud-boot-app.
