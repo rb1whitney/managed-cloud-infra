@@ -55,3 +55,24 @@ apps:
           limits:
             cpu: 500m
             memory: 1Gi
+
+  # Required for testing AI Temporal workloads: flip to true for stress tests.
+  # Uses GKE Autopilot Spot pods for workers/loadgen and standard-rwo PVC to fit
+  # within Free Trial 250GB SSD_TOTAL_GB quota.
+  temporal:
+    enabled: false
+    valuesObject:
+      server:
+        worker:
+          nodeSelector:
+            cloud.google.com/gke-spot: "true"
+
+  # Required for testing AI Temporal workloads: enables GKE Managed Service for
+  # Prometheus (GMP) scraping of Temporal server (:9090) and AI worker SDK (:9091).
+  temporal-monitoring:
+    enabled: false
+
+  # Required for testing AI Temporal workloads (temporary ephemeral worker fleet).
+  # Schedules worker + omes smoke Job on GKE Autopilot Spot nodes; keep false when idle.
+  temporal-fleet:
+    enabled: false

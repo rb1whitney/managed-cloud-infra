@@ -1,13 +1,19 @@
 locals {
   deployer_project_roles = toset([
     "roles/compute.networkAdmin",
+    "roles/compute.securityAdmin",
     "roles/container.admin",
     "roles/artifactregistry.admin",
+    "roles/cloudkms.admin",
     "roles/gkehub.admin",
     "roles/iam.serviceAccountAdmin",
     "roles/serviceusage.serviceUsageAdmin",
     "roles/logging.configWriter",
     "roles/monitoring.editor",
+    "roles/binaryauthorization.policyEditor",
+    "roles/cloudsql.admin",
+    "roles/servicenetworking.networksAdmin",
+    "roles/storage.admin",
   ])
   bootstrap_apis = toset([
     "cloudresourcemanager.googleapis.com",
@@ -114,7 +120,13 @@ resource "google_project_iam_member" "deployer_project_iam_admin" {
         'roles/secretmanager.secretAccessor',
         'roles/artifactregistry.reader',
         'roles/cloudkms.cryptoKeyEncrypterDecrypter',
-        'roles/iam.workloadIdentityUser'
+        'roles/iam.workloadIdentityUser',
+        'roles/cloudsql.client',
+        'roles/storage.objectUser',
+        'roles/logging.logWriter',
+        'roles/monitoring.metricWriter',
+        'roles/monitoring.viewer',
+        'roles/stackdriver.resourceMetadata.writer'
       ])
     EOT
   }

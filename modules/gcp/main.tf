@@ -1,3 +1,27 @@
+locals {
+  gke_node_roles = toset([
+    "roles/logging.logWriter",
+    "roles/monitoring.metricWriter",
+    "roles/monitoring.viewer",
+    "roles/stackdriver.resourceMetadata.writer",
+    "roles/artifactregistry.reader",
+  ])
+}
+
+resource "google_service_account" "gke_nodes" {
+  account_id   = "${trimsuffix(substr(var.project_name, 0, min(length(var.project_name), 12)), "-")}-${local.wi_env_slug}-gke-node"
+  display_name = "Minimal GKE Autopilot node SA for ${var.project_name}-${var.environment}"
+  project      = var.project_id
+  depends_on   = [google_project_service.required]
+}
+
+resource "google_project_iam_member" "gke_nodes" {
+  for_each = local.gke_node_roles
+  project  = var.project_id
+  role     = each.key
+  member   = "serviceAccount:${google_service_account.gke_nodes.email}"
+}
+
 resource "google_container_cluster" "autopilot_cluster" {
   name     = "${var.project_name}-${var.environment}-gke"
   location = var.region
@@ -8,6 +32,15 @@ resource "google_container_cluster" "autopilot_cluster" {
 
   release_channel {
     channel = "REGULAR"
+  }
+
+  node_config {
+    service_account = google_service_account.gke_nodes.email
+  }
+
+  security_posture_config {
+    mode               = "BASIC"
+    vulnerability_mode = "VULNERABILITY_BASIC"
   }
 
   master_auth {
@@ -56,5 +89,6 @@ resource "google_container_cluster" "autopilot_cluster" {
   depends_on = [
     google_project_service.required,
     google_kms_crypto_key_iam_member.gke_etcd,
+    google_project_iam_member.gke_nodes,
   ]
 }

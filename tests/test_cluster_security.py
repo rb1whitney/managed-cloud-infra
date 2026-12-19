@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 import yaml
 
@@ -38,7 +39,7 @@ def test_gcp_gke_private_endpoint_configurable():
     assert 'variable "enable_private_endpoint"' in gcp_vars
 
     ws_main = (MCI_ROOT / "workspaces" / "gcp" / "main.tf").read_text(encoding="utf-8")
-    assert "enable_private_endpoint  = var.enable_private_endpoint" in ws_main
+    assert re.search(r"^\s*enable_private_endpoint\s*=\s*var\.enable_private_endpoint$", ws_main, re.MULTILINE)
 
     prod_tfvars = MCI_ROOT / "workspaces" / "gcp" / "envs" / "prod.tfvars"
     if prod_tfvars.is_file():
