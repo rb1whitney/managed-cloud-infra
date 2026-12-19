@@ -444,6 +444,9 @@ apps:
     syncWave: -10
     valuesObject:
       server:
+        # Fully qualified ref required so BinAuthz ALWAYS_DENY matches docker.io/temporalio/*
+        image:
+          repository: docker.io/temporalio/server
         metrics:
           prometheus:
             timerType: histogram
@@ -493,9 +496,13 @@ apps:
             size: 10Gi
       web:
         enabled: true
+        # Fully qualified ref required so BinAuthz ALWAYS_DENY matches docker.io/temporalio/*
+        image:
+          repository: docker.io/temporalio/ui
         # temporal-0.72.0 ignores web.serviceAccount (single top-level serviceAccount key only);
         # patch Deployment to dedicated temporal-web KSA (automountServiceAccountToken: false)
         # so web does not inherit temporal-server WI SA.
+        # Helm 4 SSA upgrades require --force-conflicts after post-install KSA patches.
         containerSecurityContext:
           runAsNonRoot: true
           allowPrivilegeEscalation: false
@@ -503,6 +510,9 @@ apps:
             drop: ["ALL"]
       admintools:
         enabled: true
+        # Fully qualified ref required so BinAuthz ALWAYS_DENY matches docker.io/temporalio/*
+        image:
+          repository: docker.io/temporalio/admin-tools
         # temporal-0.72.0 ignores admintools.serviceAccount (single top-level serviceAccount key only);
         # patch Deployment to dedicated temporal-admintools KSA (automountServiceAccountToken: false)
         # so admintools does not inherit temporal-server WI SA.
