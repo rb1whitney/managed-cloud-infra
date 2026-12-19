@@ -5,14 +5,15 @@ IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning for an
 [Repo Index]|root:.
 |apps/edge-gateway:{main.go,main_test.go,go.mod,Dockerfile,Makefile,README.md}
 |apps/audit-service:{audit_service/server.py,tests/test_server.py,Dockerfile,Makefile,README.md}
-|bin:{bootstrap.sh,pre_destroy_gcp.sh,render_cloud_overlays.sh,verify_deployment.py}
-|tests:{test_consolidated_infra.py,test_verify_deployment.py}
+|bin:{bootstrap.sh,fetch_istio_charts.sh,seed_local_platform.sh,pre_destroy_gcp.sh,render_cloud_overlays.sh,verify_deployment.py}
+|tests:{test_consolidated_infra.py,test_local_platform.py,test_verify_deployment.py}
 |compositions/aws:{versions.tf,providers.tf,variables.tf,main.tf,outputs.tf}
 |compositions/gcp:{versions.tf,providers.tf,data.tf,variables.tf,main.tf,outputs.tf}
 |modules/aws:{versions.tf,data.tf,variables.tf,main.tf,outputs.tf,vpc.tf,ecr.tf,secrets.tf,ssm_bastion.tf,irsa_roles.tf,node_groups.tf,karpenter.tf,irsa/main.tf}
 |modules/gcp:{versions.tf,variables.tf,main.tf,outputs.tf,apis.tf,vpc.tf,artifact_registry.tf,workload_roles.tf,fleet.tf,telemetry.tf,workload_identity/main.tf}
 |modules/common/kubernetes-addons:{main.tf,variables.tf}
 |workspaces/local:{providers.tf,variables.tf,main.tf,outputs.tf}
+|workspaces/local-platform:{providers.tf,variables.tf,main.tf,imports.tf,outputs.tf,values/*.yaml,manifests/*.yaml,host/k3s/{10-flags.conf,registries.yaml}}
 |workspaces/aws:{providers.tf,variables.tf,main.tf,outputs.tf,envs/dev.tfvars,envs/prod.tfvars}
 |workspaces/gcp:{providers.tf,variables.tf,main.tf,outputs.tf,envs/dev.tfvars,envs/prod.tfvars}
 |workspaces/gcp-bootstrap:{versions.tf,variables.tf,main.tf,outputs.tf}
@@ -23,7 +24,7 @@ IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning for an
 |bin/generate_secrets.py + config/secrets.json (rules engine for secret values)
 |gitops-platform/fleet/apps/components/sizes:{small/kustomization.yaml,medium/{kustomization.yaml,pdb.yaml},large/{kustomization.yaml,pdb.yaml,hpa.yaml}}
 |crossplane:{apis/xthreeservicemesh.yaml,compositions/{composition-local.yaml,composition-aws.yaml,composition-gcp.yaml},examples/{claim-local.yaml,claim-aws.yaml,claim-gcp.yaml}}
-|docs:{gcp_architecture.md,gcp_getting_started.md}
+|docs:{local_cluster.md,gcp_architecture.md,gcp_getting_started.md}
 |gitops-platform/fleet/apps/overlays/local:{kustomization.yaml,cluster-secret-store.yaml}
 |gitops-platform/fleet/apps/overlays/aws:{kustomization.yaml,cluster-secret-store.yaml}
 |gitops-platform/fleet/apps/overlays/gcp:{kustomization.yaml,cluster-secret-store.yaml}
@@ -58,6 +59,6 @@ IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning for an
 - **Dedicated KMS Keys**: Isolate OpenBao KMS key from GKE etcd `database_encryption` key.
 
 ## Verification
-- Unit/mock tests: `go test -race ./...`, `python3 -m unittest discover -s tests -v`, `python3 -m unittest tests/test_verify_deployment.py -v`
+- Unit/mock tests: `go test -race ./...`, `python3 -m unittest discover -s tests -v`, `python3 -m unittest tests/test_local_platform.py -v`, `python3 -m unittest tests/test_verify_deployment.py -v`
 - Post-deploy check: `python3 bin/verify_deployment.py <local|aws|gcp>`
 - Repo-only Graphify AST/manifest graph: `graphify-out/graph.json` (live cluster graph omitted).

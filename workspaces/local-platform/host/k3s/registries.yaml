@@ -1,0 +1,8 @@
+# Install as /etc/rancher/k3s/registries.yaml (mode 600)
+# registry.istio.io refuses anonymous pulls; Docker Hub has the same images under istio/
+mirrors:
+  registry.istio.io:
+    endpoint:
+      - "https://registry-1.docker.io"
+    rewrite:
+      "^release/(.*)": "istio/$1"

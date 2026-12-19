@@ -1,0 +1,15 @@
+api:
+  host: kargo.vmkube-1.homelab.internal
+  ingress:
+    annotations:
+      cert-manager.io/cluster-issuer: my-ca-issuer
+    enabled: true
+    ingressClassName: traefik
+    tls:
+      selfSignedCert: false
+  tls:
+    enabled: false
+    terminatedUpstream: true
+controller:
+  cabundle:
+    secretName: root-secret-cacert

@@ -1,0 +1,118 @@
+alertmanager:
+  ingress:
+    annotations:
+      cert-manager.io/cluster-issuer: my-ca-issuer
+    enabled: true
+    hosts:
+    - alertmanager.vmkube-1.homelab.internal
+    ingressClassName: traefik
+    tls:
+    - hosts:
+      - alertmanager.vmkube-1.homelab.internal
+      secretName: alertmanager-ingress-tls
+defaultDashboards:
+  enabled: false
+grafana:
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+      - disableDeletion: true
+        editable: true
+        folder: Kubernetes
+        name: grafana-dashboards-kubernetes
+        options:
+          path: /var/lib/grafana/dashboards/grafana-dashboards-kubernetes
+        orgId: 1
+        type: file
+  dashboards:
+    grafana-dashboards-kubernetes:
+      k8s-system-api-server:
+        token: ""
+        url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/master/dashboards/k8s-system-api-server.json
+      k8s-system-coredns:
+        token: ""
+        url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/master/dashboards/k8s-system-coredns.json
+      k8s-views-global:
+        token: ""
+        url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/master/dashboards/k8s-views-global.json
+      k8s-views-namespaces:
+        token: ""
+        url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/master/dashboards/k8s-views-namespaces.json
+      k8s-views-nodes:
+        token: ""
+        url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/master/dashboards/k8s-views-nodes.json
+      k8s-views-pods:
+        token: ""
+        url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/master/dashboards/k8s-views-pods.json
+  env:
+    GF_DATABASE_HOST: postgres-cluster.default.svc.cluster.local:5432
+    GF_DATABASE_NAME: grafana
+    GF_DATABASE_PASSWORD: $(password)
+    GF_DATABASE_SSL_MODE: require
+    GF_DATABASE_TYPE: postgres
+    GF_DATABASE_USER: $(username)
+  envFromSecret: grafana.postgres-cluster.credentials.postgresql.acid.zalan.do
+  global:
+    imageRegistry: mirror.gcr.io
+  ingress:
+    annotations:
+      cert-manager.io/cluster-issuer: my-ca-issuer
+    enabled: true
+    hosts:
+    - grafana.vmkube-1.homelab.internal
+    ingressClassName: traefik
+    tls:
+    - hosts:
+      - grafana.vmkube-1.homelab.internal
+      secretName: grafana-ingress-tls
+  initChownData:
+    enabled: false
+  persistence:
+    enabled: true
+    size: 1Gi
+  plugins:
+  - victoriametrics-metrics-datasource
+  sidecar:
+    dashboards:
+      enabled: false
+prometheus-node-exporter:
+  enabled: true
+  # No extraArgs: the chart already passes --path.procfs and --path.sysfs, and node-exporter
+  # exits when a flag is repeated.
+  hostNetwork: true
+  hostPID: true
+  hostRootfs: false
+vmagent:
+  ingress:
+    annotations:
+      cert-manager.io/cluster-issuer: my-ca-issuer
+    enabled: true
+    hosts:
+    - vmagent.vmkube-1.homelab.internal
+    ingressClassName: traefik
+    tls:
+    - hosts:
+      - vmagent.vmkube-1.homelab.internal
+      secretName: vmagent-ingress-tls
+  spec:
+    externalLabels:
+      cluster: vmkube-1
+vmsingle:
+  ingress:
+    annotations:
+      cert-manager.io/cluster-issuer: my-ca-issuer
+    enabled: true
+    hosts:
+    - vmsingle.vmkube-1.homelab.internal
+    ingressClassName: traefik
+    tls:
+    - hosts:
+      - vmsingle.vmkube-1.homelab.internal
+      secretName: vmsingle-ingress-tls
+  spec:
+    retentionPeriod: 1d
+    storage:
+      resources:
+        requests:
+          storage: 1Gi
