@@ -1,0 +1,9 @@
+# Required for testing AI Temporal workloads.
+# Enforces Pod Security Standards baseline and warns on restricted violations.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: temporal
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted

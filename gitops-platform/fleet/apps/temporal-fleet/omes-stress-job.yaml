@@ -1,0 +1,66 @@
+# Required for testing AI Temporal workloads (temporary ephemeral omes smoke Job).
+# Admitted under BinAuthz allowlist pattern docker.io/temporalio/*.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: temporal-omes-smoke
+  namespace: temporal
+  labels:
+    app.kubernetes.io/name: temporal-omes-smoke
+    app.kubernetes.io/component: smoke-test
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: temporal-omes-smoke
+        app.kubernetes.io/component: smoke-test
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector:
+        cloud.google.com/gke-spot: "true"
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: omes
+          image: docker.io/temporalio/omes:v0.5.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - run-scenario
+            - --scenario
+            - workflow_with_single_noop_activity
+            - --server-address
+            - temporal-frontend.temporal.svc.cluster.local:7233
+            - --namespace
+            - default
+            - --iterations
+            - "1"
+            - --max-concurrent
+            - "1"
+            - --run-id
+            - smoke
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1024Mi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi

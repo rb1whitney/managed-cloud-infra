@@ -1,0 +1,172 @@
+# Required for testing AI Temporal workloads.
+# Default-deny ingress/egress with explicit allows for DNS, Temporal gRPC,
+# GMP metrics scraping, Cloud SQL PSA peering, and outbound HTTPS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: temporal
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: temporal
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+        # GKE NodeLocal DNSCache (k8s-dns-node-cache)
+        - ipBlock:
+            cidr: 169.254.20.10/32
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-temporal-internal
+  namespace: temporal
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Temporal gRPC/HTTP, Ringpop membership (6933-6935, 6939), and internal/mTLS (7236, 7243, 7246)
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 6933
+        - protocol: TCP
+          port: 6934
+        - protocol: TCP
+          port: 6935
+        - protocol: TCP
+          port: 6939
+        - protocol: TCP
+          port: 7233
+        - protocol: TCP
+          port: 7234
+        - protocol: TCP
+          port: 7235
+        - protocol: TCP
+          port: 7236
+        - protocol: TCP
+          port: 7239
+        - protocol: TCP
+          port: 7243
+        - protocol: TCP
+          port: 7246
+  egress:
+    - to:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 6933
+        - protocol: TCP
+          port: 6934
+        - protocol: TCP
+          port: 6935
+        - protocol: TCP
+          port: 6939
+        - protocol: TCP
+          port: 7233
+        - protocol: TCP
+          port: 7234
+        - protocol: TCP
+          port: 7235
+        - protocol: TCP
+          port: 7236
+        - protocol: TCP
+          port: 7239
+        - protocol: TCP
+          port: 7243
+        - protocol: TCP
+          port: 7246
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-temporal-metrics-ingress
+  namespace: temporal
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    # GMP collector / monitoring scrape endpoints (:9090 server, :9091 worker SDK)
+    - ports:
+        - protocol: TCP
+          port: 9090
+        - protocol: TCP
+          port: 9091
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-temporal-cloudsql-egress
+  namespace: temporal
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    # Covers Cloud SQL PSA peering (e.g. <CLOUD_SQL_PSA_CIDR>); narrow to exact PSA CIDR per env
+    - to:
+        - ipBlock:
+            cidr: 10.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-https-egress
+  namespace: temporal
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    # Outbound HTTPS for Google APIs/GCS artifact offload and registry pulls
+    - ports:
+        - protocol: TCP
+          port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gke-metadata-egress
+  namespace: temporal
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    # GKE Autopilot Workload Identity / Metadata Server token fetches
+    - to:
+        - ipBlock:
+            cidr: 169.254.169.254/32
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 988
