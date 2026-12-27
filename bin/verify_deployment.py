@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Callable
 import urllib.error
@@ -35,7 +36,12 @@ class CheckResult:
 
 
 def default_kubectl(args: list[str]) -> str:
-    proc = subprocess.run(["kubectl", *args], capture_output=True, text=True, check=False, timeout=15)
+    # exec and delete block on in-cluster work and need more headroom than a get
+    limit = 60 if args[0] in ("exec", "delete") else 15
+    try:
+        proc = subprocess.run(["kubectl", *args], capture_output=True, text=True, check=False, timeout=limit)
+    except subprocess.TimeoutExpired as exc:
+        raise VerificationError(f"kubectl {' '.join(args[:4])} timed out after {limit}s") from exc
     if proc.returncode != 0:
         raise VerificationError(f"kubectl {' '.join(args)} failed: {proc.stderr.strip()}")
     return proc.stdout
@@ -79,6 +85,151 @@ def _pod_ready(pod: dict, app: str) -> tuple[bool, bool]:
     )
     proxy_ok = any(c.get("name") == "istio-proxy" and c.get("ready") is True for c in [*containers, *init_containers])
     return app_ok, proxy_ok
+
+
+PROBE_LABEL = "verify-deployment/probe"
+PLAINTEXT_PROBE = "verify-probe-plaintext"
+MESHED_PROBE = "verify-probe-meshed"
+DEFAULT_PROBE_IMAGE = "localhost:5000/audit-service:local"
+
+# Runs inside a probe pod. A failed TCP connect is reported separately from what happens to the
+# request, so a NetworkPolicy block can never pass for mTLS or AuthorizationPolicy enforcement.
+PROBE_SCRIPT = """
+import json, socket, time
+result = {"tcp": False, "outcome": "unreachable"}
+for attempt in range(5):
+    try:
+        sock = socket.create_connection(("audit-service", 8000), timeout=2)
+    except OSError as exc:
+        result = {"tcp": False, "outcome": "unreachable", "error": repr(exc)}
+        time.sleep(1)
+        continue
+    data = b""
+    try:
+        sock.sendall(b"GET /events HTTP/1.1\\r\\nHost: audit-service:8000\\r\\nConnection: close\\r\\n\\r\\n")
+        while True:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+        outcome = "http" if data else "closed"
+    except socket.timeout:
+        outcome = "http" if data else "timeout"
+    except (ConnectionResetError, BrokenPipeError):
+        outcome = "http" if data else "reset"
+    finally:
+        sock.close()
+    result = {"tcp": True, "outcome": outcome}
+    if outcome == "http":
+        head, _, body = data.partition(b"\\r\\n\\r\\n")
+        result["status"] = int(head.split()[1])
+        result["body"] = body.decode("utf-8", "replace")[:200]
+    if result.get("status") != 503:
+        break
+    time.sleep(1)
+print(json.dumps(result))
+"""
+
+
+def _probe_manifest(name: str, namespace: str, image: str, injected: bool) -> dict:
+    # app=cloud-boot-app is what audit-service-netpol admits. It is also a Service selector, so the
+    # always-failing readiness probe keeps the pod out of that Service's endpoints.
+    labels = {"app": "cloud-boot-app", PROBE_LABEL: "true"}
+    annotations = {}
+    if not injected:
+        labels["sidecar.istio.io/inject"] = "false"
+        annotations["sidecar.istio.io/inject"] = "false"
+    return {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {"name": name, "namespace": namespace, "labels": labels, "annotations": annotations},
+        "spec": {
+            "restartPolicy": "Never",
+            "activeDeadlineSeconds": 600,
+            "automountServiceAccountToken": False,
+            "securityContext": {"seccompProfile": {"type": "RuntimeDefault"}},
+            "containers": [{
+                "name": "probe",
+                "image": image,
+                "imagePullPolicy": "IfNotPresent",
+                "command": ["python3", "-c", "import time; time.sleep(600)"],
+                "readinessProbe": {"exec": {"command": ["false"]}},
+                "securityContext": {
+                    "allowPrivilegeEscalation": False,
+                    "readOnlyRootFilesystem": True,
+                    "runAsNonRoot": True,
+                    "runAsUser": 10001,
+                    "runAsGroup": 10001,
+                    "capabilities": {"drop": ["ALL"]},
+                },
+                "resources": {"requests": {"cpu": "10m", "memory": "32Mi"}, "limits": {"cpu": "100m", "memory": "64Mi"}},
+            }],
+        },
+    }
+
+
+def _delete_probe(name: str, namespace: str, kubectl_fn: Callable[[list[str]], str]) -> None:
+    kubectl_fn(["delete", "pod", name, "-n", namespace, "--ignore-not-found", "--grace-period=1"])
+
+
+def _wait_for_probe(
+    name: str,
+    namespace: str,
+    injected: bool,
+    kubectl_fn: Callable[[list[str]], str],
+    attempts: int = 60,
+) -> None:
+    # The pod never becomes Ready by design, so wait on the individual containers instead
+    for _ in range(attempts):
+        pod = json.loads(kubectl_fn(["get", "pod", name, "-n", namespace, "-o", "json"]))
+        status = pod.get("status", {})
+        containers = status.get("containerStatuses", [])
+        every = [*containers, *status.get("initContainerStatuses", [])]
+        has_proxy = any(c.get("name") == "istio-proxy" for c in every)
+        if not injected and has_proxy:
+            raise VerificationError(f"probe/{name}: sidecar was injected, plaintext result would be meaningless")
+        running = any(c.get("name") == "probe" and "running" in c.get("state", {}) for c in containers)
+        proxy_ready = any(c.get("name") == "istio-proxy" and c.get("ready") is True for c in every)
+        if running and (proxy_ready or not injected):
+            return
+        time.sleep(1)
+    raise VerificationError(f"probe/{name}: containers did not start within {attempts}s")
+
+
+def _run_probe(
+    name: str,
+    namespace: str,
+    image: str,
+    injected: bool,
+    kubectl_fn: Callable[[list[str]], str],
+) -> dict:
+    _delete_probe(name, namespace, kubectl_fn)
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as manifest:
+            json.dump(_probe_manifest(name, namespace, image, injected), manifest)
+            manifest.flush()
+            kubectl_fn(["create", "-f", manifest.name, "-n", namespace])
+        _wait_for_probe(name, namespace, injected, kubectl_fn)
+        raw = kubectl_fn(["exec", name, "-n", namespace, "-c", "probe", "--", "python3", "-c", PROBE_SCRIPT])
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise VerificationError(f"probe/{name}: unreadable probe output: {raw[:200]}") from exc
+    finally:
+        try:
+            _delete_probe(name, namespace, kubectl_fn)
+        except VerificationError as exc:
+            # do not replace the probe's own failure; activeDeadlineSeconds bounds the leftover
+            print(f"[WARN] probe cleanup failed: {exc}", file=sys.stderr)
+
+
+def _probe_image(namespace: str, kubectl_fn: Callable[[list[str]], str]) -> str:
+    pods = json.loads(kubectl_fn(["get", "pods", "-n", namespace, "-l", "app=audit-service", "-o", "json"]))
+    for pod in pods.get("items", []):
+        for container in pod.get("spec", {}).get("containers", []):
+            if container.get("name") == "audit-service" and container.get("image"):
+                return container["image"]
+    return DEFAULT_PROBE_IMAGE
 
 
 def resolve_gateway_url(
@@ -176,7 +327,12 @@ def run_verification(
     # 3. 3-Service Pods + istio-proxy sidecar (check ALL non-terminating pods)
     for app in SERVICES:
         all_pods = json.loads(kubectl_fn(["get", "pods", "-n", namespace, "-l", f"app={app}", "-o", "json"])).get("items", [])
-        active_pods = [p for p in all_pods if not p.get("metadata", {}).get("deletionTimestamp")]
+        active_pods = [
+            p for p in all_pods
+            if not p.get("metadata", {}).get("deletionTimestamp")
+            # a probe left behind by an interrupted run is never Ready
+            and PROBE_LABEL not in p.get("metadata", {}).get("labels", {})
+        ]
         record(f"pod/{app}/exists", len(active_pods) >= 1, f"count={len(active_pods)}")
         pod_states = [_pod_ready(p, app) for p in active_pods]
         all_ok = all(s == (True, True) for s in pod_states)
@@ -261,6 +417,29 @@ def run_verification(
     finally:
         if pf_proc is not None:
             pf_proc.terminate()
+
+    # 7. Negative probes: prove mTLS and L7 authorization are enforced, not just configured
+    if env == "local":
+        image = _probe_image(namespace, kubectl_fn)
+
+        plain = _run_probe(PLAINTEXT_PROBE, namespace, image, False, kubectl_fn)
+        record(
+            "negative/plaintext-reachability",
+            plain.get("tcp") is True,
+            f"TCP to audit-service:8000 failed, a network block is not evidence of mTLS: {plain}",
+        )
+        record(
+            "negative/plaintext-rejected",
+            plain.get("outcome") in ("reset", "closed"),
+            f"expected the mTLS listener to drop a plaintext request: {plain}",
+        )
+
+        meshed = _run_probe(MESHED_PROBE, namespace, image, True, kubectl_fn)
+        record(
+            "negative/unauthorized-identity-403",
+            meshed.get("status") == 403 and "RBAC: access denied" in meshed.get("body", ""),
+            f"expected HTTP 403 RBAC denial for an identity outside the ALLOW list: {meshed}",
+        )
 
     return results
 
