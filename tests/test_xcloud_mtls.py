@@ -245,6 +245,38 @@ class TestAccess(unittest.TestCase):
         checks, calls = attempts({"wrong-identity": {"outcome": "http", "status": 200}})
         self.assertEqual((len(calls), [c.name for c in checks if not c.passed]), (1, ["aws->gcp/wrong-identity"]))
 
+    def test_an_accepted_bad_credential_is_final_even_if_the_network_failed_too(self):
+        accepted = {"outcome": "http", "status": 200}
+        for name in (*x.REFUSED, "wrong-server-identity"):
+            noise = "expired" if name != "expired" else "none"
+            rounds = [{**GOOD, name: accepted, noise: {"outcome": "timeout"}}, GOOD]
+            checks = x.collect(lambda _: rounds.pop(0), ["aws"], attempts=2, pause=0)
+            self.assertEqual(len(rounds), 1, name)
+            self.assertIn(f"aws->gcp/{name}", [c.name for c in checks if not c.passed])
+
+    def test_an_accepted_bad_token_is_final_even_if_the_good_login_failed_too(self):
+        def good(side):
+            value = f"cross-cloud-marker-{x.other(side)}"
+            return {**TestAccess.good, "keyless-read": {"outcome": "read", "value": value}}
+
+        for name, accepted in (
+            ("impostor", {"outcome": "read"}),
+            ("impostor", {"outcome": "denied", "stage": "read"}),
+            ("wrong-audience", {"outcome": "read"}),
+            ("forbidden-secret", {"outcome": "read"}),
+        ):
+            calls = []
+
+            def access(side):
+                calls.append(side)
+                if calls == ["aws"]:
+                    return {**good(side), "keyless-read": {"outcome": "error"}, name: accepted}
+                return good(side)
+
+            checks = x.collect_access(access, attempts=2, pause=0)
+            self.assertEqual(calls, ["aws", "gcp"], name)
+            self.assertIn(f"aws->gcp/{name}", [c.name for c in checks if not c.passed])
+
     def test_a_network_failure_that_never_clears_still_fails(self):
         checks = x.collect(lambda _: {**GOOD, "none": {"outcome": "timeout"}}, ["aws"], attempts=2, pause=0)
         self.assertEqual([c.name for c in checks if not c.passed], ["aws->gcp/none"])

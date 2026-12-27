@@ -398,6 +398,19 @@ def test_clusters(clusters: dict[str, Cluster], facts: dict[str, dict], unreacha
                 print(f"[WARN] {side}: cleanup failed, a load balancer may still be billing: {exc}", file=sys.stderr)
 
 
+def accepted_bad_credential(results: dict) -> bool:
+    """True if any probe that must be refused got in, whatever else went wrong in the same round."""
+    return (any(results.get(name, {}).get("outcome") == "http" for name in REFUSED)
+            or results.get("wrong-server-identity", {}).get("status") == 200)
+
+
+def accepted_bad_token(results: dict) -> bool:
+    """Reaching the read step means the login worked, even if the read itself then failed."""
+    return any(results.get(name, {}).get("outcome") == "read"
+               or (stage == "login" and results.get(name, {}).get("stage") == "read")
+               for name, stage in DENIED.items())
+
+
 def collect(probe, callers=SIDES, attempts: int = 12, pause: float = 10) -> list[Check]:
     """New load balancers take minutes to settle, so repeat a round in which the network failed. A bad credential
     that was accepted is an answer, not a network failure, and is never tried again."""
@@ -405,6 +418,8 @@ def collect(probe, callers=SIDES, attempts: int = 12, pause: float = 10) -> list
     for side in callers:
         for attempt in range(attempts):
             results = probe(side)
+            if accepted_bad_credential(results):
+                break
             settled = not any(result.get("outcome") in ("unreachable", "timeout") for result in results.values())
             if settled and results["own"].get("status") == 200 and results["sidecar"].get("status") == 200:
                 break
@@ -420,7 +435,7 @@ def collect_access(access, attempts: int = 6, pause: float = 10) -> list[Check]:
     for side in SIDES:
         for attempt in range(attempts):
             results = access(side)
-            if results["keyless-read"]["outcome"] == "read":
+            if results["keyless-read"]["outcome"] == "read" or accepted_bad_token(results):
                 break
             if attempt < attempts - 1:
                 time.sleep(pause)
