@@ -159,76 +159,16 @@ resource "google_storage_bucket_iam_member" "temporal_worker_artifacts" {
 }
 
 # -----------------------------------------------------------------------------
-# 3. Binary Authorization Allowlist (enable_temporal_binauthz_allowlist)
+# 3. Outbound HTTPS (the image allowlist itself lives in binauthz.tf)
 # -----------------------------------------------------------------------------
 
-resource "google_binary_authorization_policy" "temporal_allowlist" {
-  count   = var.enable_temporal_binauthz_allowlist ? 1 : 0
-  project = var.project_id
-
-  # System / GKE / GMP / CSM / security / Temporal image allowlist.
-  admission_whitelist_patterns {
-    name_pattern = "gke.gcr.io/*"
-  }
-
-  admission_whitelist_patterns {
-    name_pattern = "gcr.io/gke-release/*"
-  }
-
-  admission_whitelist_patterns {
-    name_pattern = "us-docker.pkg.dev/gke-release/*"
-  }
-
-  admission_whitelist_patterns {
-    name_pattern = "${var.region}-artifactregistry.gcr.io/gke-release/*"
-  }
-
-  admission_whitelist_patterns {
-    name_pattern = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.apps.repository_id}/*"
-  }
-
-  admission_whitelist_patterns {
-    name_pattern = "docker.io/temporalio/*"
-  }
-
-  admission_whitelist_patterns {
-    name_pattern = "docker.io/bitnami/*"
-  }
-
-  admission_whitelist_patterns {
-    name_pattern = "docker.io/library/postgres"
-  }
-
-  admission_whitelist_patterns {
-    name_pattern = "docker.io/library/postgres:*"
-  }
-
-  admission_whitelist_patterns {
-    name_pattern = "docker.io/aquasec/*"
-  }
-
-  admission_whitelist_patterns {
-    name_pattern = "ghcr.io/aquasecurity/*"
-  }
-
-  admission_whitelist_patterns {
-    name_pattern = "registry.k8s.io/*"
-  }
-
-  default_admission_rule {
-    evaluation_mode  = "ALWAYS_DENY"
-    enforcement_mode = "ENFORCED_BLOCK_AND_AUDIT_LOG"
-  }
-
-  depends_on = [google_project_service.required]
-}
-
 # Permit outbound HTTPS via Cloud NAT for external registry pulls (e.g. docker.io/temporalio/*)
+# and the cross-cloud peer,
 # while preserving vpc.tf deny_all_egress for default-off deployments.
 # Note: GKE Autopilot manages node tags/service accounts; target_tags/target_service_accounts
 # cannot be pinned here without node_pool_auto_config wiring. Restrict at K8s layer via NetworkPolicy.
 resource "google_compute_firewall" "allow_https_egress" {
-  count              = var.enable_temporal_binauthz_allowlist ? 1 : 0
+  count              = var.enable_temporal_binauthz_allowlist || var.enable_cross_cloud ? 1 : 0
   name               = "${var.project_name}-${var.environment}-allow-https-egress"
   network            = local.network_id
   project            = var.project_id

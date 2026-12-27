@@ -7,6 +7,7 @@ locals {
     "roles/cloudkms.admin",
     "roles/gkehub.admin",
     "roles/iam.serviceAccountAdmin",
+    "roles/iam.workloadIdentityPoolAdmin", # enable_cross_cloud
     "roles/serviceusage.serviceUsageAdmin",
     "roles/logging.configWriter",
     "roles/monitoring.editor",
@@ -19,6 +20,7 @@ locals {
     "cloudresourcemanager.googleapis.com",
     "serviceusage.googleapis.com",
     "iam.googleapis.com",
+    "compute.googleapis.com", # creates the default node account restricted below
     "billingbudgets.googleapis.com",
     "storage.googleapis.com",
   ])
@@ -149,4 +151,29 @@ resource "google_service_account_iam_member" "ci_wif_impersonation" {
   service_account_id = google_service_account.terraform_deployer.name
   role               = "roles/iam.workloadIdentityUser"
   member             = var.ci_wif_principal
+}
+
+# GKE nodes run as the project's default account, which Google gives Editor. DEPRIVILEGE strips every
+# role from it, not just Editor, so the narrow node roles must come after it or they are lost.
+locals {
+  node_roles = var.restrict_default_node_account ? toset([
+    "roles/container.defaultNodeServiceAccount",
+    "roles/artifactregistry.reader",
+  ]) : toset([])
+}
+
+resource "google_project_iam_member" "node_roles" {
+  for_each   = local.node_roles
+  project    = google_project.dev.project_id
+  role       = each.key
+  member     = "serviceAccount:${google_project.dev.number}-compute@developer.gserviceaccount.com"
+  depends_on = [google_project_default_service_accounts.no_editor]
+}
+
+resource "google_project_default_service_accounts" "no_editor" {
+  count          = var.restrict_default_node_account ? 1 : 0
+  project        = google_project.dev.project_id
+  action         = "DEPRIVILEGE"
+  restore_policy = "NONE"
+  depends_on     = [google_project_service.bootstrap]
 }

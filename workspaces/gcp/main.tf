@@ -18,4 +18,8 @@ module "gcp_composition" {
   enable_temporal_artifacts_bucket   = var.enable_temporal_artifacts_bucket
   enable_temporal_binauthz_allowlist = var.enable_temporal_binauthz_allowlist
   enable_temporal_observability      = var.enable_temporal_observability
+  enable_cross_cloud                 = var.enable_cross_cloud
+  cross_cloud_eks_issuer             = var.cross_cloud_eks_issuer
+  enable_binauthz_enforcement        = var.enable_binauthz_enforcement
+  binauthz_extra_images              = var.binauthz_extra_images
 }

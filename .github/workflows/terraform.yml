@@ -27,6 +27,12 @@ jobs:
         run: |
           terraform -chdir=workspaces/gcp init -backend=false -input=false
           terraform -chdir=workspaces/gcp validate
+      - name: Test modules offline
+        run: |
+          for dir in modules/aws modules/gcp workspaces/gcp-bootstrap; do
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" test
+          done
 
   security-audit:
     name: Trivy Terraform Config Audit

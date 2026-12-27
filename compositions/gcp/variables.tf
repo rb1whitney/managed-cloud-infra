@@ -72,3 +72,27 @@ variable "enable_temporal_observability" {
   type        = bool
   default     = false
 }
+
+variable "enable_cross_cloud" {
+  description = "Connect to the AWS account: trust one EKS service account, without stored keys"
+  type        = bool
+  default     = false
+}
+
+variable "cross_cloud_eks_issuer" {
+  description = "OIDC issuer of the EKS cluster to trust (output cross_cloud.oidc_issuer of the AWS workspace)"
+  type        = string
+  default     = ""
+}
+
+variable "enable_binauthz_enforcement" {
+  description = "Block every container image that is not on the allowlist in modules/gcp/binauthz.tf"
+  type        = bool
+  default     = false
+}
+
+variable "binauthz_extra_images" {
+  description = "More image patterns to allow, such as ghcr.io/example/tool:*"
+  type        = list(string)
+  default     = []
+}

@@ -165,3 +165,21 @@ variable "enable_guardduty_eks_runtime" {
   type        = bool
   default     = false
 }
+
+variable "enable_account_baseline" {
+  description = "Enable AWS account security baseline (S3 account public access block, multi-region CloudTrail, regional GuardDuty)"
+  type        = bool
+  default     = false
+}
+
+variable "enable_cross_cloud" {
+  description = "Connect to the GCP account: trust one GKE service account, without stored keys"
+  type        = bool
+  default     = false
+}
+
+variable "cross_cloud_gke_issuer" {
+  description = "OIDC issuer of the GKE cluster to trust (output cross_cloud.oidc_issuer of the GCP workspace)"
+  type        = string
+  default     = ""
+}

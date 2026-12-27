@@ -37,3 +37,9 @@ variable "ci_wif_principal" {
   type        = string
   default     = ""
 }
+
+variable "restrict_default_node_account" {
+  description = "Replace Editor on the default compute account, which GKE nodes run as, with the narrow node roles"
+  type        = bool
+  default     = true
+}
