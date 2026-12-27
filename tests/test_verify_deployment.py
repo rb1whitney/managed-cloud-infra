@@ -3,6 +3,7 @@ import json
 import sys
 from pathlib import Path
 import unittest
+from unittest import mock
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
@@ -440,6 +441,32 @@ class TestNegativeProbes(unittest.TestCase):
             with self.assertRaises(vd.VerificationError) as ctx:
                 vd._wait_for_probe(vd.MESHED_PROBE, "cloud-boot-app", True, lambda _args: no_sidecar, attempts=2)
         self.assertIn("missing sidecar", str(ctx.exception))
+
+    def test_gcp_gateway_is_reached_over_https_with_its_own_certificate(self):
+        asked = []
+
+        def kubectl(args):
+            asked.append(args)
+            if args[:3] == ["get", "secret", "gateway-tls"]:
+                return base64.b64encode(b"PEM").decode()
+            return json.dumps({"status": {"loadBalancer": {"ingress": [{"ip": "198.51.100.7"}]}}})
+
+        with mock.patch.object(vd.ssl, "create_default_context") as create:
+            http_fn = vd.gateway_http("gcp", None, kubectl, vd.default_http)
+            create.assert_called_once_with(cadata="PEM")
+        self.assertIs(http_fn.keywords["context"], create.return_value)
+        # The key must never be read
+        self.assertNotIn("tls.key", str(asked))
+        urls = []
+        url, forward = vd.resolve_gateway_url(kubectl, lambda _m, u, _b: urls.append(u) or (200, "ok"), "https")
+        self.assertEqual((url, forward, urls), ("https://198.51.100.7", None, ["https://198.51.100.7/healthz"]))
+
+    def test_other_gateways_keep_plain_http(self):
+        def no_kubectl(_):
+            raise AssertionError("no secret is needed")
+
+        for env, url in (("local", None), ("aws", None), ("gcp", "http://203.0.113.9")):
+            self.assertIs(vd.gateway_http(env, url, no_kubectl, vd.default_http), vd.default_http)
 
     def test_missing_gateway_blames_istio_bucket_only_when_argocd_names_it(self):
         not_found = vd.VerificationError('deployments.apps "istio-gateway" not found (NotFound)')

@@ -151,7 +151,7 @@ helm template gitops-platform ./gitops-platform -f ./gitops-platform/values.yaml
 gcloud container fleet mesh describe --project "${GCP_PROJECT_ID}"  # wait until controlPlaneManagement & dataPlaneManagement = ACTIVE
 kubectl rollout status deployment/external-secrets-webhook -n external-secrets --timeout=180s
 kubectl annotate sa external-secrets -n external-secrets \
-  iam.gke.io/gcp-service-account="three-service-mesh-eso-wi@${GCP_PROJECT_ID}.iam.gserviceaccount.com" --overwrite
+  iam.gke.io/gcp-service-account="$(terraform -chdir=workspaces/gcp output -raw external_secrets_wi_email)" --overwrite
 kubectl rollout restart deployment/external-secrets -n external-secrets
 kubectl apply -k gitops-platform/fleet/apps/overlays/gcp
 ```
@@ -164,12 +164,15 @@ Verify Cloud Service Mesh (`asm-managed`), ESO secret sync, pod readiness (`2/2`
 python3 .agent/skills/skill-gcp-troubleshooting/scripts/check_gke_cluster_health.py \
   --project "${GCP_PROJECT_ID}" --kubeconfig "${KUBECONFIG}"
 
-# 2. Full 19-point platform + STRICT mTLS + live E2E HTTP suite (/healthz, signed POST /api/events, /api/overview)
+# 2. Full platform + STRICT mTLS + live E2E HTTPS suite (/healthz, signed POST /api/events, /api/overview)
 python3 bin/verify_deployment.py gcp
 
 # 3. Direct LoadBalancer smoke test
 export GW_IP=$(kubectl get svc istio-gateway -n istio-system -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-curl -fsS "http://${GW_IP}/healthz"
+kubectl get secret gateway-tls -n istio-system -o jsonpath='{.data.tls\.crt}' | base64 -d > gateway.crt
+# The certificate names no address, so tell curl which name to check: port 80 only redirects to HTTPS
+GW_NAME=$(openssl x509 -in gateway.crt -noout -subject -nameopt multiline | sed -n 's/ *commonName *= //p')
+curl -fsS --cacert gateway.crt --resolve "${GW_NAME}:443:${GW_IP}" "https://${GW_NAME}/healthz"
 ```
 Expected `verify_deployment.py gcp` coverage (`22/22 PASS`):
 - `platform/istio-system/istiod-asm-managed` (`webhooks=2`), `istio-gateway` (`availableReplicas=1`), `external-secrets` (`availableReplicas=1`)

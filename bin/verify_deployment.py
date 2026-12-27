@@ -3,9 +3,11 @@
 
 import argparse
 import base64
+import functools
 from dataclasses import dataclass
 import json
 import os
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -52,6 +54,7 @@ def default_http(
     url: str,
     body: dict | None = None,
     headers: dict[str, str] | None = None,
+    context: ssl.SSLContext | None = None,
 ) -> tuple[int, str]:
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req_headers: dict[str, str] = {}
@@ -61,7 +64,7 @@ def default_http(
         req_headers.update(headers)
     req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=5, context=context) as resp:
             return resp.status, resp.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode("utf-8", errors="replace")
@@ -335,9 +338,30 @@ def _diagnose_missing_gateway(kubectl_fn: Callable[[list[str]], str], orig_exc: 
     return detail
 
 
+def gateway_http(
+    env: str,
+    gateway_url: str | None,
+    kubectl_fn: Callable[[list[str]], str],
+    http_fn: Callable[..., tuple[int, str]],
+) -> Callable[..., tuple[int, str]]:
+    """The GCP gateway redirects HTTP to HTTPS, so trust exactly the certificate it was given."""
+    if env != "gcp" or http_fn is not default_http or (gateway_url or "https://").startswith("http://"):
+        return http_fn
+    # Only the certificate: the private key stays in the cluster
+    encoded = kubectl_fn(["get", "secret", "gateway-tls", "-n", "istio-system", "-o", r"jsonpath={.data.tls\.crt}"])
+    if not encoded.strip():
+        raise VerificationError("e2e/tls: secret istio-system/gateway-tls has no tls.crt")
+    context = ssl.create_default_context(cadata=base64.b64decode(encoded).decode())
+    # Called by address, so there is no name to check; the pinned certificate identifies the gateway
+    context.check_hostname = False
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    return functools.partial(http_fn, context=context)
+
+
 def resolve_gateway_url(
     kubectl_fn: Callable[[list[str]], str],
     http_fn: Callable[[str, str, dict | None], tuple[int, str]],
+    scheme: str = "http",
 ) -> tuple[str, subprocess.Popen | None]:
     svc = json.loads(kubectl_fn(["get", "svc", "istio-gateway", "-n", "istio-system", "-o", "json"]))
     ingress = svc.get("status", {}).get("loadBalancer", {}).get("ingress", [])
@@ -345,18 +369,19 @@ def resolve_gateway_url(
         host = ingress[0].get("ip") or ingress[0].get("hostname")
         if host:
             try:
-                code, _ = http_fn("GET", f"http://{host}/healthz", None)
+                code, _ = http_fn("GET", f"{scheme}://{host}/healthz", None)
                 if code == 200:
-                    return f"http://{host}", None
+                    return f"{scheme}://{host}", None
             except VerificationError:
                 pass
+    port = 443 if scheme == "https" else 80
     pf = subprocess.Popen(
-        ["kubectl", "port-forward", "-n", "istio-system", "svc/istio-gateway", "18080:80"],
+        ["kubectl", "port-forward", "-n", "istio-system", "svc/istio-gateway", f"18080:{port}"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
     time.sleep(2)
-    return "http://127.0.0.1:18080", pf
+    return f"{scheme}://127.0.0.1:18080", pf
 
 
 def _resolve_edge_api_key(
@@ -482,8 +507,9 @@ def run_verification(
     pf_proc = None
     try:
         url = gateway_url
+        http_fn = gateway_http(env, gateway_url, kubectl_fn, http_fn)
         if not url:
-            url, pf_proc = resolve_gateway_url(kubectl_fn, http_fn)
+            url, pf_proc = resolve_gateway_url(kubectl_fn, http_fn, "https" if env == "gcp" else "http")
 
         code, _ = http_fn("GET", f"{url}/healthz", None)
         record("e2e/healthz", code == 200, f"status={code}")
@@ -575,6 +601,8 @@ def main() -> int:
 
     for r in results:
         print(f"[PASS] {r.name} ({r.detail})")
+    if args.env == "aws":
+        print("[SKIP] negative probes (plaintext and wrong-identity refusals are not tested on aws)")
     print(f"=== ALL {len(results)} POST-DEPLOYMENT CHECKS PASSED ===")
     return 0
 

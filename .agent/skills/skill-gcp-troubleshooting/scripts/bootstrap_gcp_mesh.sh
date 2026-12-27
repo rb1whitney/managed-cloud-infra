@@ -62,7 +62,8 @@ kubectl delete validatingwebhookconfiguration istio-validator-istio-system istio
 kubectl delete pod -n istio-system -l istio=gateway --ignore-not-found
 
 kubectl rollout status deployment/external-secrets-webhook -n external-secrets --timeout=240s
+ESO_EMAIL="$(terraform -chdir="${ROOT_DIR}/workspaces/gcp" output -raw external_secrets_wi_email)"
 kubectl annotate sa external-secrets -n external-secrets \
-  "iam.gke.io/gcp-service-account=three-service-mesh-eso-wi@${PROJECT_ID}.iam.gserviceaccount.com" --overwrite
+  "iam.gke.io/gcp-service-account=${ESO_EMAIL}" --overwrite
 kubectl rollout restart deployment/external-secrets -n external-secrets
 kubectl apply -k "$OVERLAY_DIR"
