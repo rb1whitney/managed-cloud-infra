@@ -52,28 +52,34 @@ def via_sidecar(port):
 
 def direct(host, port, credential):
     """Skips our sidecar. A failed connect is kept apart from a refusal by the peer."""
+    context = None
+    if credential != "plaintext":
+        # Outside the try below: a broken certificate of our own must not look like a refusal
+        context = ssl.create_default_context(cafile=f"{CERTS}/ca.crt")
+        context.check_hostname = False  # identities are URIs; Envoy checks them, not host names
+        if credential != "none":
+            context.load_cert_chain(f"{CERTS}/{credential}.crt", f"{CERTS}/{credential}.key")
     try:
         sock = socket.create_connection((host, port), timeout=5)
     except OSError as exc:
         return {"outcome": "unreachable", "error": repr(exc)}
     try:
-        if credential != "plaintext":
-            context = ssl.create_default_context(cafile=f"{CERTS}/ca.crt")
-            context.check_hostname = False  # identities are URIs; Envoy checks them, not host names
-            if credential != "none":
-                context.load_cert_chain(f"{CERTS}/{credential}.crt", f"{CERTS}/{credential}.key")
+        if context:
             sock = context.wrap_socket(sock)
         sock.sendall(b"GET / HTTP/1.1\r\nHost: peer\r\nConnection: close\r\n\r\n")
         # With TLS 1.3 a refused client certificate only shows up on the first read
         data = sock.recv(4096)
     except socket.timeout:
         return {"outcome": "timeout"}
-    except (ssl.SSLError, ConnectionResetError, BrokenPipeError) as exc:
-        return {"outcome": "refused", "error": repr(exc)}
+    except ssl.SSLError as exc:
+        # Only an alert is the peer's own verdict on the certificate
+        return {"outcome": "refused" if "ALERT" in (exc.reason or "") else "dropped", "error": repr(exc)}
+    except (ConnectionResetError, BrokenPipeError) as exc:
+        return {"outcome": "dropped" if context else "refused", "error": repr(exc)}
     finally:
         sock.close()
     if not data:
-        return {"outcome": "refused", "error": "closed without a reply"}
+        return {"outcome": "dropped" if context else "refused", "error": "closed without a reply"}
     status = data.split(b" ", 2)[1] if data.startswith(b"HTTP/") else b"0"
     return {"outcome": "http", "status": int(status)}
 
@@ -89,6 +95,23 @@ class Denied(Exception):
     pass
 
 
+# Both clouds also answer 400 for a missing secret, throttling or a broken trust, which prove nothing
+DENIAL_CODES = {"AccessDenied", "AccessDeniedException", "InvalidIdentityToken", "invalid_grant", "unauthorized_client"}
+
+
+def error_code(body):
+    """The error code in an AWS JSON, AWS STS or Google STS reply, or None."""
+    try:
+        reply = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(reply, dict):
+        return None
+    error = reply.get("Error") or reply.get("error")
+    code = error.get("Code") if isinstance(error, dict) else error
+    return str(code or reply.get("__type", "")).rsplit("#", 1)[-1]
+
+
 def call(url, body, headers):
     """Raises Denied only when the service itself answered no; a network failure stays an OSError."""
     request = urllib.request.Request(url, data=body, headers=headers)
@@ -97,8 +120,9 @@ def call(url, body, headers):
             data = reply.read()
             return json.loads(data) if "json" in reply.headers.get("Content-Type", "") else data.decode()
     except urllib.error.HTTPError as exc:
-        text = exc.read().decode("utf-8", "replace")[:300]
-        if exc.code in (400, 401, 403):
+        body = exc.read().decode("utf-8", "replace")
+        text = body[:300]
+        if exc.code in (401, 403) or (exc.code == 400 and error_code(body) in DENIAL_CODES):
             raise Denied(f"{exc.code} {text}") from exc
         raise OSError(f"{exc.code} {text}") from exc
 

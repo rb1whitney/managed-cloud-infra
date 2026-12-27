@@ -1,5 +1,6 @@
 import copy
 import json
+import ssl
 import sys
 import tempfile
 import unittest
@@ -178,9 +179,54 @@ class TestAccess(unittest.TestCase):
         def http(code):
             return urllib.error.HTTPError("u", code, "m", {}, mock.Mock(read=lambda *_: b"why"))
 
-        for error, outcome in ((http(403), "denied"), (http(503), "error"), (TimeoutError(), "error")):
+        def bad_request(body):
+            return urllib.error.HTTPError("u", 400, "m", {}, mock.Mock(read=lambda *_: json.dumps(body).encode()))
+
+        answers = [(http(403), "denied"), (http(503), "error"), (TimeoutError(), "error"), (http(400), "error")]
+        # The shapes both clouds really send: only a refusal of this caller counts
+        for body, outcome in (
+            ({"__type": "AccessDeniedException"}, "denied"),
+            ({"Error": {"Code": "InvalidIdentityToken"}}, "denied"),
+            ({"error": "unauthorized_client"}, "denied"),
+            ({"error": "invalid_grant"}, "denied"),
+            ({"__type": "ResourceNotFoundException"}, "error"),
+            ({"__type": "ThrottlingException"}, "error"),
+            ({"Error": {"Code": "IDPCommunicationError"}}, "error"),
+            ({"error": "invalid_target"}, "error"),
+            (["unexpected"], "error"),
+        ):
+            answers.append((bad_request(body), outcome))
+        for error, outcome in answers:
             with mock.patch("urllib.request.urlopen", side_effect=error):
                 self.assertEqual(agent.attempt(facts, "t")["outcome"], outcome)
+
+    def test_only_a_tls_alert_refuses_a_certificate(self):
+        def alert(reason):
+            error = ssl.SSLError(1, reason)
+            error.reason = reason
+            return error
+
+        cases = (
+            ("rogue-ca", alert("TLSV1_ALERT_UNKNOWN_CA"), "refused"),
+            ("rogue-ca", alert("CERTIFICATE_VERIFY_FAILED"), "dropped"),
+            ("rogue-ca", ConnectionResetError(), "dropped"),
+            ("rogue-ca", b"", "dropped"),
+            ("plaintext", ConnectionResetError(), "refused"),
+            ("plaintext", b"", "refused"),
+        )
+        for credential, answer, outcome in cases:
+            sock = mock.Mock()
+            sock.recv.side_effect = answer if isinstance(answer, Exception) else [answer]
+            context = mock.Mock(wrap_socket=mock.Mock(return_value=sock))
+            with mock.patch("socket.create_connection", return_value=sock), \
+                    mock.patch("ssl.create_default_context", return_value=context):
+                self.assertEqual(agent.direct("h", 1, credential)["outcome"], outcome, (credential, answer))
+
+    def test_a_broken_local_certificate_is_not_a_refusal(self):
+        context = mock.Mock()
+        context.load_cert_chain.side_effect = ssl.SSLError(1, "PEM lib")
+        with mock.patch("socket.create_connection"), mock.patch("ssl.create_default_context", return_value=context):
+            self.assertRaises(ssl.SSLError, agent.direct, "h", 1, "rogue-ca")
 
     def test_a_secret_that_should_be_out_of_reach_is_not_printed(self):
         facts = {"role_arn": "r", "region": "us-east-2", "secret": "s"}
@@ -239,7 +285,7 @@ class TestAccess(unittest.TestCase):
 
             return x.collect(probe, ["aws"], attempts=3, pause=0), calls
 
-        for outcome in ("unreachable", "timeout"):
+        for outcome in ("unreachable", "timeout", "dropped"):
             checks, calls = attempts({"wrong-identity": {"outcome": outcome}})
             self.assertEqual((len(calls), [c.name for c in checks if not c.passed]), (2, []))
         checks, calls = attempts({"wrong-identity": {"outcome": "http", "status": 200}})

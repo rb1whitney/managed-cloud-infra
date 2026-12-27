@@ -121,7 +121,7 @@ variable "binauthz_extra_images" {
   default     = []
 
   validation {
-    condition     = alltrue([for p in var.binauthz_extra_images : can(regex("^[a-z0-9.-]+/([^*]+/)*[^*/]+", p))])
-    error_message = "Name at least a registry and a repository; a whole registry cannot be allowed."
+    condition     = alltrue([for p in var.binauthz_extra_images : can(regex("^[a-z0-9.-]+/([^*/]+/)*[^*/]+([:@/][*]{1,2})?$", p))])
+    error_message = "Name at least a registry and a repository; a wildcard may only follow the last :, @ or / after them."
   }
 }

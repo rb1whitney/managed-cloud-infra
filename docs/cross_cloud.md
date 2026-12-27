@@ -14,6 +14,10 @@ access to the other account, so neither cloud stores a key for the other.
 
 ## Turn it on
 
+A project bootstrapped before this feature needs `workspaces/gcp-bootstrap` applied again first, to give the deployer
+`roles/iam.workloadIdentityPoolAdmin`. **That apply also strips the default compute account**: read
+[Related hardening](#related-hardening) and check the plan before you approve it.
+
 1. The GKE issuer is known in advance:
    `https://container.googleapis.com/v1/projects/<project>/locations/<region>/clusters/<name>`.
    Set it with `enable_cross_cloud = true` in the AWS workspace and apply.
@@ -57,4 +61,16 @@ run still fails.
 | `restrict_default_node_account` | `workspaces/gcp-bootstrap`, on by default | GKE nodes lose Editor and get only the node roles |
 
 `restrict_default_node_account` removes every role from the default compute account before granting the node roles. If
-other workloads in the project run as that account, give them their own account first.
+other workloads in the project run as that account, give them their own account first. **Turning it off does not undo
+it:** the old roles stay gone and the node roles go too, so nodes can no longer pull images. To go back, grant the
+account its roles yourself, for example `roles/editor`, before you turn the toggle off.
+
+`enable_binauthz_enforcement` blocks a pod the next time it starts, not when you apply, so a missing image can surface
+days later. Compare what runs now with the list first, and add the rest with `binauthz_extra_images`:
+
+```bash
+kubectl get pods -A -o jsonpath='{range .items[*].spec.containers[*]}{.image}{"\n"}{end}' | sort -u
+```
+
+The platform images on the list were read from the pinned charts; enforcement has not yet been tested on a live cluster
+with every platform app running.

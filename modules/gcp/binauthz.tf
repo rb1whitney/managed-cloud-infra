@@ -15,10 +15,16 @@ locals {
       "docker.io/aquasec/*",
       "ghcr.io/aquasecurity/*",
       "registry.k8s.io/*",
-      # ArgoCD and External Secrets Operator
+      # Apps that gitops-platform/values.yaml turns on: ArgoCD, External Secrets, Crossplane, Gatekeeper, OpenBao
       "quay.io/argoproj/argocd:*",
       "ecr-public.aws.com/docker/library/redis:*",
       "ghcr.io/external-secrets/external-secrets:*",
+      "xpkg.crossplane.io/crossplane/crossplane:*",
+      "docker.io/openpolicyagent/gatekeeper:*",
+      "docker.io/openpolicyagent/gatekeeper-crds:*",
+      "docker.io/curlimages/curl:*", # Gatekeeper install hook
+      "quay.io/openbao/openbao:*",
+      "docker.io/hashicorp/vault-k8s:*", # OpenBao injector
     ],
     var.enable_temporal_binauthz_allowlist ? [
       "docker.io/temporalio/*",

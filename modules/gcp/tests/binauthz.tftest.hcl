@@ -35,8 +35,15 @@ run "on_denies_everything_not_listed" {
     error_message = "GKE's own system images must keep working."
   }
   assert {
-    condition     = contains(google_binary_authorization_policy.image_allowlist[0].admission_whitelist_patterns[*].name_pattern, "quay.io/argoproj/argocd:*")
-    error_message = "The platform's own images must be allowed."
+    condition = length(setsubtract(
+      [
+        "quay.io/argoproj/argocd:*", "xpkg.crossplane.io/crossplane/crossplane:*", "docker.io/openpolicyagent/gatekeeper:*",
+        "docker.io/openpolicyagent/gatekeeper-crds:*", "docker.io/curlimages/curl:*", "quay.io/openbao/openbao:*",
+        "docker.io/hashicorp/vault-k8s:*",
+      ],
+      google_binary_authorization_policy.image_allowlist[0].admission_whitelist_patterns[*].name_pattern,
+    )) == 0
+    error_message = "Every platform app that gitops-platform/values.yaml turns on must be allowed."
   }
   assert {
     condition     = !anytrue([for p in google_binary_authorization_policy.image_allowlist[0].admission_whitelist_patterns[*].name_pattern : can(regex("temporalio|envoyproxy", p))])
@@ -70,6 +77,17 @@ run "whole_registries_cannot_be_allowed" {
   variables {
     enable_binauthz_enforcement = true
     binauthz_extra_images       = ["docker.io/*"]
+  }
+
+  expect_failures = [var.binauthz_extra_images]
+}
+
+run "part_of_a_name_cannot_be_a_wildcard" {
+  command = plan
+
+  variables {
+    enable_binauthz_enforcement = true
+    binauthz_extra_images       = ["docker.io/l**"]
   }
 
   expect_failures = [var.binauthz_extra_images]

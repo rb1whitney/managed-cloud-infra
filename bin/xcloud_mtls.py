@@ -23,6 +23,7 @@ PUBLIC_PORT = 443
 ENVOY_IMAGE = "docker.io/envoyproxy/envoy@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded"
 AGENT_IMAGE = "docker.io/library/python@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc"
 REFUSED = ("none", "rogue-ca", "wrong-identity", "expired", "plaintext")
+NETWORK_FAILURES = ("unreachable", "timeout", "dropped")
 DENIED = {"forbidden-secret": "read", "impostor": "login", "wrong-audience": "login"}
 CERT_LIFETIME_DAYS = 1
 
@@ -73,10 +74,21 @@ def _issue(ca: Path, ca_name: str, target: Path, uri: str, expired: bool = False
         f"subjectAltName=critical,URI:{uri}\nextendedKeyUsage=serverAuth,clientAuth\n"
         "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
     )
-    validity = (["-not_before", "20200101000000Z", "-not_after", "20200102000000Z"] if expired
-                else ["-days", str(CERT_LIFETIME_DAYS)])
-    run(["openssl", "x509", "-req", "-in", str(request), "-CA", str(ca / f"{ca_name}.crt"),
-         "-CAkey", str(ca / f"{ca_name}.key"), "-extfile", str(extensions), *validity, "-out", f"{target}.crt"])
+    issuer, key = str(ca / f"{ca_name}.crt"), str(ca / f"{ca_name}.key")
+    if not expired:
+        run(["openssl", "x509", "-req", "-in", str(request), "-CA", issuer, "-CAkey", key,
+             "-extfile", str(extensions), "-days", str(CERT_LIFETIME_DAYS), "-out", f"{target}.crt"])
+        return
+    # `openssl x509` can only set a past start date since 3.4; `openssl ca` always could
+    config = ca / "expired.cnf"
+    (ca / "index.txt").write_text("")
+    config.write_text(
+        f"[ca]\ndefault_ca=past\n[past]\ndatabase={ca / 'index.txt'}\nnew_certs_dir={ca}\n"
+        "rand_serial=yes\ndefault_md=sha256\npolicy=names\n[names]\ncommonName=supplied\n"
+    )
+    run(["openssl", "ca", "-batch", "-notext", "-config", str(config), "-in", str(request), "-cert", issuer,
+         "-keyfile", key, "-extfile", str(extensions), "-startdate", "20200101000000Z",
+         "-enddate", "20200102000000Z", "-out", f"{target}.crt"])
 
 
 def issue_certificates(folder: Path) -> None:
@@ -420,7 +432,7 @@ def collect(probe, callers=SIDES, attempts: int = 12, pause: float = 10) -> list
             results = probe(side)
             if accepted_bad_credential(results):
                 break
-            settled = not any(result.get("outcome") in ("unreachable", "timeout") for result in results.values())
+            settled = not any(result.get("outcome") in NETWORK_FAILURES for result in results.values())
             if settled and results["own"].get("status") == 200 and results["sidecar"].get("status") == 200:
                 break
             if attempt < attempts - 1:

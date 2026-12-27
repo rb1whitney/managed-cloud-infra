@@ -56,7 +56,7 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
-      - run: python3 -m unittest tests/test_verify_deployment.py -v
+      - run: python3 -m unittest tests/test_verify_deployment.py tests/test_xcloud_mtls.py -v
 
   validate-kustomize:
     runs-on: ubuntu-latest
