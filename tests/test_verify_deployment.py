@@ -69,6 +69,23 @@ class FakeRunner:
                         }
                     }]
                 })
+            if "app=audit-service" in key:
+                return json.dumps({
+                    "items": [{
+                        "spec": {
+                            "containers": [{
+                                "name": "audit-service",
+                                "image": "us-central1-docker.pkg.dev/test-proj/three-service-mesh-dev-apps/audit-service:v0.1.0",
+                            }]
+                        },
+                        "status": {
+                            "containerStatuses": [
+                                {"name": "audit-service", "ready": True},
+                                {"name": "istio-proxy", "ready": True},
+                            ]
+                        },
+                    }]
+                })
             return json.dumps({
                 "items": [{
                     "status": {
@@ -250,10 +267,20 @@ class TestNegativeProbes(unittest.TestCase):
             self.assertEqual(len(deletes), 2)
 
     def test_cloud_envs_create_no_probe_pods(self):
-        for env in ("aws", "gcp"):
-            runner = FakeRunner()
-            self._run(runner, env)
-            self.assertEqual(runner.manifests, {})
+        # AWS remains unchanged (no probe pods); GCP now runs both negative probes like local.
+        aws_runner = FakeRunner()
+        self._run(aws_runner, "aws")
+        self.assertEqual(aws_runner.manifests, {})
+
+        gcp_runner = FakeRunner()
+        names = [r.name for r in self._run(gcp_runner, "gcp")]
+        self.assertIn("negative/plaintext-rejected", names)
+        self.assertIn("negative/unauthorized-identity-403", names)
+        self.assertIn(vd.PLAINTEXT_PROBE, gcp_runner.manifests)
+        self.assertIn(vd.MESHED_PROBE, gcp_runner.manifests)
+        for probe in (vd.PLAINTEXT_PROBE, vd.MESHED_PROBE):
+            deletes = [c for c in gcp_runner.calls if c[:3] == ["delete", "pod", probe]]
+            self.assertEqual(len(deletes), 2)
 
     def test_probe_pods_are_netpol_permitted_and_never_ready(self):
         runner = FakeRunner()
@@ -301,6 +328,178 @@ class TestNegativeProbes(unittest.TestCase):
         ]}}
         runner = FakeRunner({"app=cloud-boot-app": json.dumps({"items": [healthy, leftover]})})
         self.assertTrue(self._run(runner))
+
+    def test_gcp_accepts_asm_managed_revision_label(self):
+        runner = FakeRunner({
+            "get ns cloud-boot-app": json.dumps({"metadata": {"labels": {"istio.io/rev": "asm-managed"}}})
+        })
+        names = [r.name for r in self._run(runner, "gcp")]
+        self.assertIn("namespace/cloud-boot-app/istio-injection", names)
+
+    def test_gcp_negative_probes_reject_bad_outcomes(self):
+        cases = [
+            ({vd.PLAINTEXT_PROBE: {"tcp": True, "outcome": "http", "status": 200}}, "negative/plaintext-rejected"),
+            ({vd.PLAINTEXT_PROBE: {"tcp": False, "outcome": "unreachable"}}, "network block"),
+            ({vd.PLAINTEXT_PROBE: {"tcp": True, "outcome": "timeout"}}, "negative/plaintext-rejected"),
+            ({vd.MESHED_PROBE: {"tcp": True, "outcome": "http", "status": 200, "body": "ok"}}, "negative/unauthorized-identity-403"),
+            ({vd.MESHED_PROBE: {"tcp": True, "outcome": "http", "status": 403, "body": "forbidden"}}, "negative/unauthorized-identity-403"),
+        ]
+        for probes, expected in cases:
+            runner = FakeRunner(probes=probes)
+            with self.assertRaises(vd.VerificationError) as ctx:
+                self._run(runner, "gcp")
+            self.assertIn(expected, str(ctx.exception))
+
+    def test_gcp_probe_image_refuses_localhost_fallback(self):
+        runner = FakeRunner({"app=audit-service": json.dumps({"items": []})})
+        with self.assertRaises(vd.VerificationError) as ctx:
+            vd._probe_image("cloud-boot-app", runner.kubectl, env="gcp")
+        self.assertIn("refusing localhost fallback", str(ctx.exception))
+        # Local keeps its fallback unchanged
+        self.assertEqual(vd._probe_image("cloud-boot-app", runner.kubectl, env="local"), vd.DEFAULT_PROBE_IMAGE)
+
+    def test_gcp_probe_manifest_uses_autopilot_sizing_and_lifetime(self):
+        manifest = vd._probe_manifest(vd.MESHED_PROBE, "cloud-boot-app", "example/img:v1", True, env="gcp")
+        self.assertEqual(manifest["spec"]["activeDeadlineSeconds"], 900)
+        container = manifest["spec"]["containers"][0]
+        self.assertIn("900", container["command"][2])
+        self.assertEqual(container["resources"]["requests"], {"cpu": "250m", "memory": "512Mi"})
+        self.assertEqual(container["resources"]["limits"], {"cpu": "500m", "memory": "1Gi"})
+
+    def test_gcp_run_probe_waits_300_attempts(self):
+        runner = FakeRunner()
+        with patch.object(vd, "_wait_for_probe") as wait_mock:
+            vd._run_probe(vd.PLAINTEXT_PROBE, "cloud-boot-app", "example/img:v1", False, runner.kubectl, env="gcp")
+        self.assertEqual(wait_mock.call_args.kwargs.get("attempts"), 300)
+
+    def test_admission_denial_is_distinguishable_and_cleans_up(self):
+        calls = []
+
+        def fake_kubectl(args):
+            calls.append(args)
+            if args[0] == "create":
+                raise vd.VerificationError("Forbidden: violates Binary Authorization policy")
+            return ""
+
+        with self.assertRaises(vd.VerificationError) as ctx:
+            vd._run_probe(vd.PLAINTEXT_PROBE, "cloud-boot-app", "example/img:v1", False, fake_kubectl, env="gcp")
+        self.assertIn("admission denied", str(ctx.exception))
+        self.assertEqual(calls[-1][:3], ["delete", "pod", vd.PLAINTEXT_PROBE])
+
+    def test_image_pull_backoff_fails_immediately(self):
+        pull_err = json.dumps({
+            "status": {
+                "containerStatuses": [{
+                    "name": "probe",
+                    "state": {"waiting": {"reason": "ImagePullBackOff", "message": "403 Forbidden"}},
+                }]
+            }
+        })
+        runner = FakeRunner({f"get pod {vd.PLAINTEXT_PROBE}": pull_err})
+        with self.assertRaises(vd.VerificationError) as ctx:
+            vd._wait_for_probe(vd.PLAINTEXT_PROBE, "cloud-boot-app", False, runner.kubectl, attempts=3)
+        self.assertIn("ImagePullBackOff", str(ctx.exception))
+
+    def test_unschedulable_only_fails_at_timeout(self):
+        pending = json.dumps({
+            "status": {
+                "phase": "Pending",
+                "conditions": [{
+                    "type": "PodScheduled",
+                    "status": "False",
+                    "reason": "Unschedulable",
+                    "message": "0/1 nodes available: scaling up",
+                }],
+            }
+        })
+        started = json.dumps({
+            "status": {
+                "containerStatuses": [
+                    {"name": "probe", "state": {"running": {}}},
+                    {"name": "istio-proxy", "ready": True},
+                ]
+            }
+        })
+        seq = iter([pending, started])
+        with patch.object(vd.time, "sleep"):
+            vd._wait_for_probe(vd.MESHED_PROBE, "cloud-boot-app", True, lambda _args: next(seq), attempts=3)
+
+        with patch.object(vd.time, "sleep"):
+            with self.assertRaises(vd.VerificationError) as ctx:
+                vd._wait_for_probe(vd.MESHED_PROBE, "cloud-boot-app", True, lambda _args: pending, attempts=2)
+        self.assertIn("Unschedulable", str(ctx.exception))
+
+    def test_missing_sidecar_on_injected_probe_is_distinguishable(self):
+        no_sidecar = json.dumps({
+            "status": {
+                "phase": "Running",
+                "containerStatuses": [{"name": "probe", "state": {"running": {}}}],
+            }
+        })
+        with patch.object(vd.time, "sleep"):
+            with self.assertRaises(vd.VerificationError) as ctx:
+                vd._wait_for_probe(vd.MESHED_PROBE, "cloud-boot-app", True, lambda _args: no_sidecar, attempts=2)
+        self.assertIn("missing sidecar", str(ctx.exception))
+
+    def test_missing_gateway_blames_istio_bucket_only_when_argocd_names_it(self):
+        not_found = vd.VerificationError('deployments.apps "istio-gateway" not found (NotFound)')
+        with_bucket = json.dumps({
+            "status": {
+                "conditions": [{
+                    "type": "ComparisonError",
+                    "message": "failed to fetch https://istio-release.storage.googleapis.com/charts/index.yaml: 403 Forbidden",
+                }]
+            }
+        })
+        runner_bucket = FakeRunner({
+            "get deploy istio-gateway": not_found,
+            "get application istio-gateway": with_bucket,
+        })
+        with self.assertRaises(vd.VerificationError) as ctx:
+            self._run(runner_bucket, "gcp")
+        msg = str(ctx.exception)
+        self.assertIn("istio-release.storage.googleapis.com", msg)
+        self.assertIn("blocked by Helm chart repository", msg)
+
+        without_bucket = json.dumps({
+            "status": {
+                "conditions": [{
+                    "type": "SyncError",
+                    "message": "quota exceeded in namespace istio-system",
+                }]
+            }
+        })
+        runner_other = FakeRunner({
+            "get deploy istio-gateway": not_found,
+            "get application istio-gateway": without_bucket,
+        })
+        with self.assertRaises(vd.VerificationError) as ctx2:
+            self._run(runner_other, "gcp")
+        msg2 = str(ctx2.exception)
+        self.assertIn("quota exceeded", msg2)
+        self.assertNotIn("istio-release.storage.googleapis.com", msg2)
+
+        empty_index_msg = (
+            "failed to fetch https://istio-release.storage.googleapis.com/charts: "
+            "is not a valid chart repository or cannot be reached: empty index.yaml file"
+        )
+        with_empty_index = json.dumps({
+            "status": {
+                "conditions": [{
+                    "type": "ComparisonError",
+                    "message": empty_index_msg,
+                }]
+            }
+        })
+        runner_empty = FakeRunner({
+            "get deploy istio-gateway": not_found,
+            "get application istio-gateway": with_empty_index,
+        })
+        with self.assertRaises(vd.VerificationError) as ctx3:
+            self._run(runner_empty, "gcp")
+        msg3 = str(ctx3.exception)
+        self.assertIn(empty_index_msg, msg3)
+        self.assertIn("blocked by Helm chart repository", msg3)
 
 
 if __name__ == "__main__":
