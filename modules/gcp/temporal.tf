@@ -261,3 +261,10 @@ removed {
     destroy = false
   }
 }
+
+removed {
+  from = google_binary_authorization_policy.image_allowlist
+  lifecycle {
+    destroy = false
+  }
+}

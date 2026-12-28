@@ -97,7 +97,7 @@ kubectl get pods -A -o jsonpath='{range .items[*].spec.containers[*]}{.image}{"\
 
 ### Moving from an earlier version
 
-Earlier versions kept the GuardDuty detector and the image policy in the cluster workspaces. The next apply there
+Earlier versions kept these settings in the cluster workspaces. The next apply there
 **forgets** them without deleting them, so they keep working. Then hand them over:
 
 1. Apply `workspaces/aws` and `workspaces/gcp` first. The plan must say "will no longer be managed", not "destroyed".
@@ -107,6 +107,10 @@ Earlier versions kept the GuardDuty detector and the image policy in the cluster
 terraform -chdir=workspaces/aws-bootstrap import 'aws_guardduty_detector.main[0]' <detector-id>
 terraform -chdir=workspaces/gcp-bootstrap import 'google_binary_authorization_policy.image_allowlist[0]' <project-id>
 ```
+
+The S3 account block needs no import: applying it again changes nothing. An old trail, `<project>-<environment>-baseline`,
+keeps logging beside the new one and is billed as a second copy. Delete it by hand once the new trail logs, and keep its
+bucket for as long as you need the logs.
 
 Temporal images are now allowed by `allow_temporal_images` in `workspaces/gcp-bootstrap`;
 `enable_temporal_binauthz_allowlist` only opens outbound HTTPS.

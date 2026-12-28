@@ -10,19 +10,18 @@ locals {
     ["arn:aws:iam::${local.account_id}:oidc-provider/oidc.eks.${var.aws_region}.amazonaws.com/*"],
     var.enable_cross_cloud ? ["arn:aws:iam::${local.account_id}:oidc-provider/container.googleapis.com/*"] : [],
   )
-  # Denied to the deployer and, through the boundary, to every role it creates
+  # Denied to the deployer and, through the boundary, to every role it creates. Clusters change nothing in these
+  # services, so whole groups of actions are denied: a filter that hides findings is as bad as no detector.
   account_settings_actions = [
-    "cloudtrail:DeleteTrail", "cloudtrail:PutEventSelectors", "cloudtrail:StopLogging", "cloudtrail:UpdateTrail",
-    "guardduty:DeleteDetector", "guardduty:UpdateDetector", "guardduty:DeleteMembers", "guardduty:StopMonitoringMembers",
+    "cloudtrail:Create*", "cloudtrail:Delete*", "cloudtrail:Put*", "cloudtrail:Stop*", "cloudtrail:Update*",
+    "guardduty:Archive*", "guardduty:Create*", "guardduty:Delete*", "guardduty:Disassociate*", "guardduty:Stop*",
+    "guardduty:Update*",
     "s3:PutAccountPublicAccessBlock",
   ]
-  audit_log_actions = [
-    "s3:DeleteBucket", "s3:DeleteBucketPolicy", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:PutBucketPolicy",
-    "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:PutObject",
-  ]
+  # The wildcard covers log buckets of an earlier version, which had the environment in their name
   audit_log_arns = [
-    "arn:aws:s3:::${local.cloudtrail_bucket}",
-    "arn:aws:s3:::${local.cloudtrail_bucket}/*",
+    "arn:aws:s3:::${var.project_name}-*cloudtrail-${local.account_id}",
+    "arn:aws:s3:::${var.project_name}-*cloudtrail-${local.account_id}/*",
   ]
   attachable = [
     "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy",
@@ -172,10 +171,10 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = ["*"]
   }
   statement {
-    sid       = "DenyAuditLogChanges"
-    effect    = "Deny"
-    actions   = local.audit_log_actions
-    resources = local.audit_log_arns
+    sid         = "DenyAuditLogChanges"
+    effect      = "Deny"
+    not_actions = ["s3:Get*", "s3:List*"]
+    resources   = local.audit_log_arns
   }
 }
 
@@ -298,10 +297,10 @@ data "aws_iam_policy_document" "scoped_iam" {
     resources = ["*"]
   }
   statement {
-    sid       = "DenyAuditLogChanges"
-    effect    = "Deny"
-    actions   = local.audit_log_actions
-    resources = local.audit_log_arns
+    sid         = "DenyAuditLogChanges"
+    effect      = "Deny"
+    not_actions = ["s3:Get*", "s3:List*"]
+    resources   = local.audit_log_arns
   }
 }
 

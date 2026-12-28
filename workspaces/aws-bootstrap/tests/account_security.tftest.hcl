@@ -169,14 +169,31 @@ run "s3_account_block_is_its_own_decision" {
 run "cluster_deployer_cannot_undo_them" {
   command = plan
 
+  # Action lists may hold wildcards, so they are matched the way IAM matches them
+  assert {
+    condition = alltrue(flatten([
+      for policy in [data.aws_iam_policy_document.scoped_iam, data.aws_iam_policy_document.workload_boundary] : [
+        for action in [
+          "cloudtrail:StopLogging", "cloudtrail:DeleteTrail", "cloudtrail:PutEventSelectors",
+          "guardduty:DeleteDetector", "guardduty:UpdateDetector", "guardduty:CreateFilter", "guardduty:UpdateFilter",
+          "guardduty:ArchiveFindings", "guardduty:CreateIPSet", "s3:PutAccountPublicAccessBlock",
+          ] : anytrue([
+            for s in policy.statement : s.effect == "Deny" && anytrue([
+              for pattern in coalesce(s.actions, []) : can(regex("^${replace(pattern, "*", ".*")}$", action))
+            ])
+        ])
+      ]
+    ]))
+    error_message = "Neither the deployer nor a role it creates may switch off or blind logging, detection or the S3 block."
+  }
   assert {
     condition = alltrue([
-      for policy in [data.aws_iam_policy_document.scoped_iam, data.aws_iam_policy_document.workload_boundary] : alltrue([
-        for action in ["cloudtrail:StopLogging", "cloudtrail:DeleteTrail", "guardduty:DeleteDetector", "guardduty:UpdateDetector", "s3:PutAccountPublicAccessBlock"] :
-        anytrue([for s in policy.statement : s.effect == "Deny" && contains(s.actions, action)])
+      for policy in [data.aws_iam_policy_document.scoped_iam, data.aws_iam_policy_document.workload_boundary] : anytrue([
+        for s in policy.statement : s.effect == "Deny" && toset(coalesce(s.not_actions, [])) == toset(["s3:Get*", "s3:List*"]) &&
+        contains(s.resources, "arn:aws:s3:::three-service-mesh-*cloudtrail-111122223333")
       ])
     ])
-    error_message = "Neither the deployer nor a role it creates may switch off logging, detection or the S3 block."
+    error_message = "They may read the audit logs and nothing else, whatever an earlier version named the bucket."
   }
   assert {
     condition     = !anytrue([for arn in flatten([for s in data.aws_iam_policy_document.scoped_iam.statement : s.resources if s.sid == "ManageEksOidcProviders"]) : strcontains(arn, "container.googleapis.com")])
