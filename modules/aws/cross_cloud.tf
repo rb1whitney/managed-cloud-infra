@@ -40,8 +40,9 @@ resource "aws_secretsmanager_secret" "cross_cloud" {
 }
 
 resource "aws_secretsmanager_secret_version" "cross_cloud" {
-  count         = var.enable_cross_cloud ? 1 : 0
-  secret_id     = aws_secretsmanager_secret.cross_cloud[0].id
+  count     = var.enable_cross_cloud ? 1 : 0
+  secret_id = aws_secretsmanager_secret.cross_cloud[0].id
+  # Public test value, not a credential. Never set a real secret here: it would end up in git and in Terraform state.
   secret_string = "cross-cloud-marker-aws"
 }
 

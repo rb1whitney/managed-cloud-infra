@@ -252,19 +252,3 @@ resource "google_monitoring_dashboard" "temporal_stress" {
 
   depends_on = [google_project_service.required]
 }
-
-# The policy moved to workspaces/gcp-bootstrap: a project has one, however many clusters it has. Terraform
-# forgets the old one instead of resetting it, because a reset allows every image.
-removed {
-  from = google_binary_authorization_policy.temporal_allowlist
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = google_binary_authorization_policy.image_allowlist
-  lifecycle {
-    destroy = false
-  }
-}

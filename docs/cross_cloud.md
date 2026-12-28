@@ -97,10 +97,22 @@ kubectl get pods -A -o jsonpath='{range .items[*].spec.containers[*]}{.image}{"\
 
 ### Moving from an earlier version
 
-Earlier versions kept these settings in the cluster workspaces. The next apply there
-**forgets** them without deleting them, so they keep working. Then hand them over:
+Skip this if nothing is deployed. Earlier versions kept the GuardDuty detector and the Temporal image policy in the
+cluster workspaces. The next apply there would **delete** them, with all GuardDuty findings, or allow every image again.
+To keep them:
 
-1. Apply `workspaces/aws` and `workspaces/gcp` first. The plan must say "will no longer be managed", not "destroyed".
+1. Before you apply, make Terraform forget them. This changes only the state. Leave out what
+   `terraform state list` does not show:
+
+```bash
+terraform -chdir=workspaces/aws state rm \
+  module.aws_composition.module.aws_infra.aws_guardduty_detector_feature.eks_audit_logs \
+  module.aws_composition.module.aws_infra.aws_guardduty_detector_feature.eks_runtime_monitoring \
+  module.aws_composition.module.aws_infra.aws_guardduty_detector.eks
+terraform -chdir=workspaces/gcp state rm \
+  module.gcp_composition.module.gcp_infra.google_binary_authorization_policy.temporal_allowlist
+```
+
 2. Set the toggles in the bootstrap workspace, then import what exists before you apply it:
 
 ```bash
@@ -108,9 +120,7 @@ terraform -chdir=workspaces/aws-bootstrap import 'aws_guardduty_detector.main[0]
 terraform -chdir=workspaces/gcp-bootstrap import 'google_binary_authorization_policy.image_allowlist[0]' <project-id>
 ```
 
-The S3 account block needs no import: applying it again changes nothing. An old trail, `<project>-<environment>-baseline`,
-keeps logging beside the new one and is billed as a second copy. Delete it by hand once the new trail logs, and keep its
-bucket for as long as you need the logs.
+3. Apply the cluster workspaces. The plan must not destroy either of them.
 
 Temporal images are now allowed by `allow_temporal_images` in `workspaces/gcp-bootstrap`;
 `enable_temporal_binauthz_allowlist` only opens outbound HTTPS.
