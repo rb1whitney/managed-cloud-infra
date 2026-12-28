@@ -37,3 +37,15 @@ variable "ci_wif_principal" {
   type        = string
   default     = ""
 }
+
+variable "restrict_default_node_account" {
+  description = "Strip every role, Editor included, from the default compute account that GKE nodes run as, except the node roles. Cannot be undone by turning it off"
+  type        = bool
+  default     = false
+}
+
+variable "enable_cross_cloud" {
+  description = "Let the deployer manage identity pools, which enable_cross_cloud in workspaces/gcp needs"
+  type        = bool
+  default     = false
+}

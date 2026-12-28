@@ -91,3 +91,55 @@ variable "enable_temporal_observability" {
   type        = bool
   default     = false
 }
+
+variable "enable_cross_cloud" {
+  description = "Trust one EKS service account, pin the outbound address, and publish what the AWS side needs to connect"
+  type        = bool
+  default     = false
+}
+
+variable "cross_cloud_eks_issuer" {
+  description = "OIDC issuer of the EKS cluster to trust (output cross_cloud.oidc_issuer of the AWS workspace)"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.cross_cloud_eks_issuer == "" || can(regex("^https://oidc\\.eks\\.[a-z0-9-]+\\.amazonaws\\.com/id/[A-F0-9]{32}$", var.cross_cloud_eks_issuer))
+    error_message = "cross_cloud_eks_issuer must be the issuer URL of one EKS cluster."
+  }
+}
+
+variable "cross_cloud_egress_ips" {
+  description = "Outbound addresses of an existing network (network_id); leave empty when this workspace creates the network"
+  type        = list(string)
+  default     = []
+}
+
+variable "reserve_nat_ip" {
+  description = "Give outbound traffic one fixed address; changing this drops open outbound connections"
+  type        = bool
+  default     = false
+}
+
+variable "enable_binauthz_enforcement" {
+  description = "Block every container image that is not on the allowlist in modules/gcp/binauthz.tf"
+  type        = bool
+  default     = false
+}
+
+variable "binauthz_dry_run" {
+  description = "Only log images that enable_binauthz_enforcement would block"
+  type        = bool
+  default     = false
+}
+
+variable "binauthz_extra_images" {
+  description = "More image patterns to allow, such as ghcr.io/example/tool:*"
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for p in var.binauthz_extra_images : can(regex("^[a-z0-9.-]+/([^*/]+/)*[^*/]+([:@/][*]{1,2})?$", p))])
+    error_message = "Name at least a registry and a repository; a wildcard may only follow the last :, @ or / after them."
+  }
+}

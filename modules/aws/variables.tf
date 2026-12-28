@@ -102,8 +102,43 @@ variable "enable_guardduty_eks_runtime" {
   default     = false
 }
 
+variable "enable_account_baseline" {
+  description = "Enable AWS account security baseline (multi-region CloudTrail and regional GuardDuty)"
+  type        = bool
+  default     = false
+}
+
+variable "enable_s3_account_block" {
+  description = "Block public access to every S3 bucket in the account; turning it off again lifts that protection everywhere"
+  type        = bool
+  default     = false
+}
+
+variable "allow_audit_log_deletion" {
+  description = "Let Terraform delete the CloudTrail bucket with its logs; only for throwaway accounts"
+  type        = bool
+  default     = false
+}
+
 variable "route53_hosted_zone_id" {
   description = "Optional Route53 Hosted Zone ID for cert-manager/external-dns; empty fails closed (no write access)"
   type        = string
   default     = ""
+}
+
+variable "enable_cross_cloud" {
+  description = "Trust one GKE service account and publish what the GCP side needs to connect"
+  type        = bool
+  default     = false
+}
+
+variable "cross_cloud_gke_issuer" {
+  description = "OIDC issuer of the GKE cluster to trust (output cross_cloud.oidc_issuer of the GCP workspace)"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.cross_cloud_gke_issuer == "" || can(regex("^https://container\\.googleapis\\.com/v1/projects/[a-z0-9-]+/locations/[a-z0-9-]+/clusters/[a-z0-9-]+$", var.cross_cloud_gke_issuer))
+    error_message = "cross_cloud_gke_issuer must be the issuer URL of one GKE cluster."
+  }
 }

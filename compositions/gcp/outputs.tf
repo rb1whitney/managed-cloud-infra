@@ -33,3 +33,8 @@ output "temporal_server_wi_email" {
 output "temporal_worker_wi_email" {
   value = try(module.gcp_infra.temporal_worker_wi_email, null)
 }
+
+output "cross_cloud" {
+  description = "Facts the other cloud and bin/xcloud_mtls.py need; null while enable_cross_cloud is off"
+  value       = module.gcp_infra.cross_cloud
+}

@@ -41,3 +41,8 @@ output "fluent_bit_role_arn" {
 output "alerts_topic_arn" {
   value = module.aws_composition.alerts_topic_arn
 }
+
+output "cross_cloud" {
+  description = "Facts the other cloud and bin/xcloud_mtls.py need; null while enable_cross_cloud is off"
+  value       = module.aws_composition.cross_cloud
+}
