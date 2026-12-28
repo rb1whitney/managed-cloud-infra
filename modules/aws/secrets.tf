@@ -9,7 +9,3 @@ resource "aws_secretsmanager_secret" "services" {
   kms_key_id              = aws_kms_key.eks.arn
   recovery_window_in_days = var.environment == "prod" ? 30 : 0
 }
-
-output "secrets_manager_arns" {
-  value = { for k, s in aws_secretsmanager_secret.services : k => s.arn }
-}

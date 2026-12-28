@@ -159,7 +159,7 @@ resource "google_storage_bucket_iam_member" "temporal_worker_artifacts" {
 }
 
 # -----------------------------------------------------------------------------
-# 3. Outbound HTTPS (the image allowlist itself lives in binauthz.tf)
+# 3. Outbound HTTPS (the image allowlist lives in workspaces/gcp-bootstrap)
 # -----------------------------------------------------------------------------
 
 # Permit outbound HTTPS via Cloud NAT for external registry pulls (e.g. docker.io/temporalio/*)

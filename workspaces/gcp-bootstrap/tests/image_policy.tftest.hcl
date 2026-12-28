@@ -1,18 +1,25 @@
 # Offline contract for the image allowlist. No GCP project is contacted.
 
-mock_provider "google" {}
-mock_provider "google-beta" {}
+mock_provider "google" {
+  mock_resource "google_service_account" {
+    defaults = {
+      name  = "projects/example/serviceAccounts/terraform-deployer@example.iam.gserviceaccount.com"
+      email = "terraform-deployer@example.iam.gserviceaccount.com"
+    }
+  }
+}
+mock_provider "random" {
+  mock_resource "random_id" {
+    defaults = { hex = "abc123" }
+  }
+}
 
 variables {
-  project_name = "three-service-mesh"
-  environment  = "dev"
-  project_id   = "example-project"
-  region       = "us-central1"
+  billing_account_id   = "000000-000000-000000"
+  developer_user_email = "dev@example.com"
 }
 
 run "off_by_default" {
-  command = plan
-
   assert {
     condition     = length(google_binary_authorization_policy.image_allowlist) == 0
     error_message = "The policy is shared by the whole project, so it must be opt-in."
@@ -20,8 +27,6 @@ run "off_by_default" {
 }
 
 run "on_denies_everything_not_listed" {
-  command = plan
-
   variables {
     enable_binauthz_enforcement = true
   }
@@ -52,8 +57,6 @@ run "on_denies_everything_not_listed" {
 }
 
 run "dry_run_only_logs" {
-  command = plan
-
   variables {
     enable_binauthz_enforcement = true
     binauthz_dry_run            = true
@@ -66,13 +69,10 @@ run "dry_run_only_logs" {
 }
 
 run "features_bring_their_own_images" {
-  command = plan
-
   variables {
     enable_binauthz_enforcement        = true
-    enable_temporal_binauthz_allowlist = true
+    allow_temporal_images = true
     enable_cross_cloud                 = true
-    cross_cloud_eks_issuer             = "https://oidc.eks.us-east-2.amazonaws.com/id/0123456789ABCDEF0123456789ABCDEF"
     binauthz_extra_images              = ["ghcr.io/example/tool:*"]
   }
 
@@ -105,4 +105,19 @@ run "part_of_a_name_cannot_be_a_wildcard" {
   }
 
   expect_failures = [var.binauthz_extra_images]
+}
+
+run "images_of_every_environment_are_allowed" {
+  variables {
+    enable_binauthz_enforcement = true
+  }
+
+  assert {
+    condition     = contains(google_binary_authorization_policy.image_allowlist[0].admission_whitelist_patterns[*].name_pattern, "us-central1-docker.pkg.dev/three-service-mesh-dev-abc123/**")
+    error_message = "One policy serves every cluster in the project, so it must cover each environment's registry."
+  }
+  assert {
+    condition     = !contains(keys(google_project_iam_member.deployer_roles), "roles/binaryauthorization.policyEditor")
+    error_message = "A cluster apply must not be able to weaken the policy."
+  }
 }

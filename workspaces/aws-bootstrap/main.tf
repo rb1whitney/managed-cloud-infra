@@ -6,7 +6,23 @@ locals {
   role_arns    = "arn:aws:iam::${local.account_id}:role/${var.project_name}-*"
   policy_arns  = "arn:aws:iam::${local.account_id}:policy/${var.project_name}-*"
   profile_arns = "arn:aws:iam::${local.account_id}:instance-profile/${var.project_name}-*"
-  oidc_arns = "arn:aws:iam::${local.account_id}:oidc-provider/oidc.eks.${var.aws_region}.amazonaws.com/*"
+  oidc_arns = concat(
+    ["arn:aws:iam::${local.account_id}:oidc-provider/oidc.eks.${var.aws_region}.amazonaws.com/*"],
+    var.enable_cross_cloud ? ["arn:aws:iam::${local.account_id}:oidc-provider/container.googleapis.com/*"] : [],
+  )
+  # Denied to the deployer and, through the boundary, to every role it creates. Clusters change nothing in these
+  # services, so whole groups of actions are denied: a filter that hides findings is as bad as no detector.
+  account_settings_actions = [
+    "cloudtrail:Create*", "cloudtrail:Delete*", "cloudtrail:Put*", "cloudtrail:Stop*", "cloudtrail:Update*",
+    "guardduty:Archive*", "guardduty:Create*", "guardduty:Delete*", "guardduty:Disassociate*", "guardduty:Stop*",
+    "guardduty:Update*",
+    "s3:PutAccountPublicAccessBlock",
+  ]
+  # The wildcard covers log buckets of an earlier version, which had the environment in their name
+  audit_log_arns = [
+    "arn:aws:s3:::${var.project_name}-*cloudtrail-${local.account_id}",
+    "arn:aws:s3:::${var.project_name}-*cloudtrail-${local.account_id}/*",
+  ]
   attachable = [
     "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy",
     "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy",
@@ -148,6 +164,18 @@ data "aws_iam_policy_document" "workload_boundary" {
     actions   = ["iam:CreateServiceLinkedRole", "iam:ListServerCertificates", "iam:GetServerCertificate"]
     resources = ["*"]
   }
+  statement {
+    sid       = "DenyAccountSettings"
+    effect    = "Deny"
+    actions   = local.account_settings_actions
+    resources = ["*"]
+  }
+  statement {
+    sid         = "DenyAuditLogChanges"
+    effect      = "Deny"
+    not_actions = ["s3:Get*", "s3:List*"]
+    resources   = local.audit_log_arns
+  }
 }
 
 resource "aws_iam_policy" "deployer_boundary" {
@@ -235,7 +263,7 @@ data "aws_iam_policy_document" "scoped_iam" {
       "iam:CreateOpenIDConnectProvider", "iam:DeleteOpenIDConnectProvider",
       "iam:TagOpenIDConnectProvider", "iam:UpdateOpenIDConnectProviderThumbprint",
     ]
-    resources = [local.oidc_arns]
+    resources = local.oidc_arns
   }
   # The deployer must never be able to widen itself or remove/alter the permissions boundary
   statement {
@@ -261,6 +289,18 @@ data "aws_iam_policy_document" "scoped_iam" {
       "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion",
     ]
     resources = [aws_iam_policy.deployer_boundary.arn]
+  }
+  statement {
+    sid       = "DenyAccountSettings"
+    effect    = "Deny"
+    actions   = local.account_settings_actions
+    resources = ["*"]
+  }
+  statement {
+    sid         = "DenyAuditLogChanges"
+    effect      = "Deny"
+    not_actions = ["s3:Get*", "s3:List*"]
+    resources   = local.audit_log_arns
   }
 }
 

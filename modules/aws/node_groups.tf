@@ -53,8 +53,8 @@ resource "aws_eks_node_group" "nodes" {
 
   # Ensure nodes can access EKS Control Plane
   depends_on = [
-    aws_iam_role_policy_attachment.node_AmazonEKSWorkerNodePolicy,
-    aws_iam_role_policy_attachment.node_AmazonEC2ContainerRegistryReadOnly,
+    aws_iam_role_policy_attachment.node_worker,
+    aws_iam_role_policy_attachment.node_ecr_read_only,
     aws_eks_addon.vpc_cni,
     aws_route_table_association.private,
   ]
@@ -76,14 +76,25 @@ resource "aws_iam_role" "node_role" {
   })
 }
 
-resource "aws_iam_role_policy_attachment" "node_AmazonEKSWorkerNodePolicy" {
+resource "aws_iam_role_policy_attachment" "node_worker" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy"
   role       = aws_iam_role.node_role.name
 }
 
 # VPC CNI uses dedicated IRSA (module.irsa_vpc_cni); do not attach AmazonEKS_CNI_Policy to node_role.
 
-resource "aws_iam_role_policy_attachment" "node_AmazonEC2ContainerRegistryReadOnly" {
+resource "aws_iam_role_policy_attachment" "node_ecr_read_only" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
   role       = aws_iam_role.node_role.name
+}
+
+# Renamed. Without these, a running cluster could lose both policies: the old attachment can be deleted last.
+moved {
+  from = aws_iam_role_policy_attachment.node_AmazonEKSWorkerNodePolicy
+  to   = aws_iam_role_policy_attachment.node_worker
+}
+
+moved {
+  from = aws_iam_role_policy_attachment.node_AmazonEC2ContainerRegistryReadOnly
+  to   = aws_iam_role_policy_attachment.node_ecr_read_only
 }

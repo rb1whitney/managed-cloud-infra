@@ -1,9 +1,4 @@
 # Migrated from multi-cloud-container: EKS Blueprints Addons & Karpenter Auto-Scaling
-variable "enable_karpenter" {
-  type        = bool
-  default     = false
-  description = "Enable Karpenter via EKS Blueprints Addons (disable during private-EKS bootstrap; enable post-SSM tunnel)"
-}
 
 module "eks_blueprints_karpenter" {
   count   = var.enable_karpenter ? 1 : 0

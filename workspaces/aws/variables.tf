@@ -121,67 +121,51 @@ variable "cluster_size" {
 }
 
 variable "kubernetes_version" {
-  type    = string
-  default = "1.36"
+  description = "Kubernetes version of the EKS cluster"
+  type        = string
+  default     = "1.36"
 }
 
 variable "eks_endpoint_public_access" {
-  type    = bool
-  default = false
+  description = "Make the EKS API reachable from outside the VPC, limited to eks_endpoint_public_cidrs"
+  type        = bool
+  default     = false
 }
 
 variable "eks_endpoint_public_cidrs" {
-  type    = list(string)
-  default = []
+  description = "CIDRs allowed to reach the public EKS endpoint"
+  type        = list(string)
+  default     = []
 }
 
 variable "single_nat_gateway" {
-  type    = bool
-  default = false
+  description = "Share one NAT gateway between all zones: cheaper, but outbound traffic stops if its zone fails"
+  type        = bool
+  default     = false
 }
 
 variable "capacity_type" {
-  type    = string
-  default = "ON_DEMAND"
+  description = "How to buy the EKS nodes: ON_DEMAND, or SPOT for cheaper nodes AWS can take back"
+  type        = string
+  default     = "ON_DEMAND"
 }
 
 variable "cluster_log_types" {
-  type    = list(string)
-  default = ["audit", "authenticator"]
+  description = "EKS control plane log types to send to CloudWatch"
+  type        = list(string)
+  default     = ["audit", "authenticator"]
 }
 
 variable "log_retention_days" {
-  type    = number
-  default = 7
+  description = "Days CloudWatch keeps the logs"
+  type        = number
+  default     = 7
 }
 
 variable "flow_log_traffic_type" {
-  type    = string
-  default = "REJECT"
-}
-
-variable "enable_guardduty_eks_runtime" {
-  description = "Enable GuardDuty EKS Audit Logs and Runtime Monitoring"
-  type        = bool
-  default     = false
-}
-
-variable "enable_account_baseline" {
-  description = "Enable AWS account security baseline (multi-region CloudTrail and regional GuardDuty)"
-  type        = bool
-  default     = false
-}
-
-variable "enable_s3_account_block" {
-  description = "Block public access to every S3 bucket in the account; turning it off again lifts that protection everywhere"
-  type        = bool
-  default     = false
-}
-
-variable "allow_audit_log_deletion" {
-  description = "Let Terraform delete the CloudTrail bucket with its logs; only for throwaway accounts"
-  type        = bool
-  default     = false
+  description = "Traffic the VPC flow logs record: ACCEPT, REJECT or ALL"
+  type        = string
+  default     = "REJECT"
 }
 
 variable "enable_cross_cloud" {
