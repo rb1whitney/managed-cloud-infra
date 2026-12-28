@@ -388,7 +388,7 @@ Expected for the first command: `ExternalSecret`, Kubernetes `Secret`, `Deployme
 
 **Daily / idle teardown** (keeps bootstrap):
 ```bash
-export KUBECONFIG    # from section 6
+export ENV KUBECONFIG    # from section 6; the script stops if ENV is not the environment Terraform is on
 ./bin/pre_destroy_aws.sh
 terraform -chdir=workspaces/aws plan -destroy -var-file=../../config/project.tfvars -var-file="envs/${ENV}.tfvars" \
   -var="eks_endpoint_public_cidrs=[\"${MY_IP}\"]" -out="${ENV}-destroy.tfplan"

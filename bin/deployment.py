@@ -10,6 +10,7 @@ instead. If ENV is set it must match, so a state left on another environment is 
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -41,6 +42,11 @@ def load(cloud):
         values = json.loads(text)
     except json.JSONDecodeError as error:
         raise DeploymentError(f"{source} is not JSON: {error}") from None
+    # The keys become shell variable names that scripts eval, so nothing else may get through
+    if not isinstance(values, dict) or not all(re.fullmatch(r"[a-z][a-z0-9_]*", key) for key in values):
+        raise DeploymentError(f"{source} is not a set of names")
+    if not values.get("environment"):
+        raise DeploymentError(f"{source} names no environment")
     if values.get("cloud") != cloud:
         raise DeploymentError(f"{source} describes {values.get('cloud')!r}, not {cloud!r}")
     expected = os.environ.get("ENV")

@@ -90,6 +90,18 @@ class TestNames(unittest.TestCase):
         self.assertEqual((refused.returncode, refused.stdout), (1, ""))
         self.assertIn("ENV is 'prod'", refused.stderr)
 
+    def test_a_key_that_is_not_a_plain_name_is_refused(self):
+        for bad in ({**deployments.aws(), "x=1; echo PWNED #": "y"}, {**deployments.aws(), "environment": ""}, ["aws"]):
+            result = deployments.run(bad, self.tmp, "deployment.py", "aws")
+            self.assertEqual((result.returncode, result.stdout), (1, ""), bad)
+            self.assertNotIn("Traceback", result.stderr)
+
+    def test_teardown_must_be_told_its_environment(self):
+        result = deployments.run(deployments.aws("prod"), self.tmp, "pre_destroy_aws.sh", PATH=f"{self.shims()}:/usr/bin:/bin")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("set ENV", result.stderr)
+        self.assertFalse((ROOT / self.tmp / "called").exists())
+
     def test_a_script_stops_when_the_names_cannot_be_read(self):
         for script in ("init_openbao.sh", "pre_destroy_aws.sh", "render_platform_values.sh", "seed_gateway_cert.sh"):
             result = deployments.run(deployments.aws(), self.tmp, script, PATH=f"{self.shims()}:/usr/bin:/bin", ENV="prod",

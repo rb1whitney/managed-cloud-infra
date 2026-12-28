@@ -3,6 +3,8 @@ set -euo pipefail
 
 # Removes controller-created AWS resources (NLB, security groups, EBS volumes) while the
 # controllers are still running, so `terraform destroy` can delete the VPC.
+# A state left on another environment would otherwise choose what is deleted
+export ENV="${ENV:?set ENV to the environment to tear down, such as dev}"
 # Names come from tfvars through the Terraform output "deployment"
 names="$(python3 "$(dirname "${BASH_SOURCE[0]}")/deployment.py" aws)"
 eval "${names}"

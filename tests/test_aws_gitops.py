@@ -169,7 +169,7 @@ class TestPreDestroy(unittest.TestCase):
             path = Path(tmp) / name
             path.write_text(body)
             path.chmod(0o755)
-        proc = deployments.run(DEPLOYMENT, tmp, "pre_destroy_aws.sh", PATH=f"{tmp}:{os.environ['PATH']}")
+        proc = deployments.run(DEPLOYMENT, tmp, "pre_destroy_aws.sh", ENV="dev", PATH=f"{tmp}:{os.environ['PATH']}")
         return proc, log.read_text() if log.exists() else ""
 
     def test_deletes_argocd_apps_before_gateway_then_waits_for_nlb(self):
