@@ -76,7 +76,8 @@ Run once with the signed-in project identity. State is a **local file**; keep it
 | `aws_s3_bucket.tfstate` | Remote state | `three-service-mesh-tfstate-<account>`; versioned, SSE-S3, public access blocked, non-TLS requests denied, old versions expire after 30 days (keeping 5) |
 | `aws_iam_role.deployer` | Everything Terraform does | Trusts only the developer role |
 | `PowerUserAccess` attachment | Service permissions | All services except IAM and Organizations |
-| `scoped-iam` inline policy | IAM needed for EKS | Read IAM; create and manage only `three-service-mesh-*` roles, policies, instance profiles and EKS OIDC providers; explicit deny on modifying itself |
+| `scoped-iam` inline policy | IAM needed for EKS | Read IAM; create and manage only `three-service-mesh-*` roles, policies, instance profiles and EKS OIDC providers (GKE too with `enable_cross_cloud`); explicit deny on modifying itself or the account settings below |
+| `account_security.tf` | Settings an account has one of | CloudTrail, GuardDuty and the S3 account block, all off by default; see [cross_cloud.md](cross_cloud.md#related-hardening) |
 
 ### 3.1 Credential chain on the workstation
 ```text

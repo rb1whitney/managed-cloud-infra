@@ -6,7 +6,24 @@ locals {
   role_arns    = "arn:aws:iam::${local.account_id}:role/${var.project_name}-*"
   policy_arns  = "arn:aws:iam::${local.account_id}:policy/${var.project_name}-*"
   profile_arns = "arn:aws:iam::${local.account_id}:instance-profile/${var.project_name}-*"
-  oidc_arns = "arn:aws:iam::${local.account_id}:oidc-provider/oidc.eks.${var.aws_region}.amazonaws.com/*"
+  oidc_arns = concat(
+    ["arn:aws:iam::${local.account_id}:oidc-provider/oidc.eks.${var.aws_region}.amazonaws.com/*"],
+    var.enable_cross_cloud ? ["arn:aws:iam::${local.account_id}:oidc-provider/container.googleapis.com/*"] : [],
+  )
+  # Denied to the deployer and, through the boundary, to every role it creates
+  account_settings_actions = [
+    "cloudtrail:DeleteTrail", "cloudtrail:PutEventSelectors", "cloudtrail:StopLogging", "cloudtrail:UpdateTrail",
+    "guardduty:DeleteDetector", "guardduty:UpdateDetector", "guardduty:DeleteMembers", "guardduty:StopMonitoringMembers",
+    "s3:PutAccountPublicAccessBlock",
+  ]
+  audit_log_actions = [
+    "s3:DeleteBucket", "s3:DeleteBucketPolicy", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:PutBucketPolicy",
+    "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:PutObject",
+  ]
+  audit_log_arns = [
+    "arn:aws:s3:::${local.cloudtrail_bucket}",
+    "arn:aws:s3:::${local.cloudtrail_bucket}/*",
+  ]
   attachable = [
     "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy",
     "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy",
@@ -148,6 +165,18 @@ data "aws_iam_policy_document" "workload_boundary" {
     actions   = ["iam:CreateServiceLinkedRole", "iam:ListServerCertificates", "iam:GetServerCertificate"]
     resources = ["*"]
   }
+  statement {
+    sid       = "DenyAccountSettings"
+    effect    = "Deny"
+    actions   = local.account_settings_actions
+    resources = ["*"]
+  }
+  statement {
+    sid       = "DenyAuditLogChanges"
+    effect    = "Deny"
+    actions   = local.audit_log_actions
+    resources = local.audit_log_arns
+  }
 }
 
 resource "aws_iam_policy" "deployer_boundary" {
@@ -235,7 +264,7 @@ data "aws_iam_policy_document" "scoped_iam" {
       "iam:CreateOpenIDConnectProvider", "iam:DeleteOpenIDConnectProvider",
       "iam:TagOpenIDConnectProvider", "iam:UpdateOpenIDConnectProviderThumbprint",
     ]
-    resources = [local.oidc_arns]
+    resources = local.oidc_arns
   }
   # The deployer must never be able to widen itself or remove/alter the permissions boundary
   statement {
@@ -261,6 +290,18 @@ data "aws_iam_policy_document" "scoped_iam" {
       "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion",
     ]
     resources = [aws_iam_policy.deployer_boundary.arn]
+  }
+  statement {
+    sid       = "DenyAccountSettings"
+    effect    = "Deny"
+    actions   = local.account_settings_actions
+    resources = ["*"]
+  }
+  statement {
+    sid       = "DenyAuditLogChanges"
+    effect    = "Deny"
+    actions   = local.audit_log_actions
+    resources = local.audit_log_arns
   }
 }
 

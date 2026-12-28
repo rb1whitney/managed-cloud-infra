@@ -159,7 +159,7 @@ resource "google_storage_bucket_iam_member" "temporal_worker_artifacts" {
 }
 
 # -----------------------------------------------------------------------------
-# 3. Outbound HTTPS (the image allowlist itself lives in binauthz.tf)
+# 3. Outbound HTTPS (the image allowlist lives in workspaces/gcp-bootstrap)
 # -----------------------------------------------------------------------------
 
 # Permit outbound HTTPS via Cloud NAT for external registry pulls (e.g. docker.io/temporalio/*)
@@ -251,4 +251,13 @@ resource "google_monitoring_dashboard" "temporal_stress" {
   })
 
   depends_on = [google_project_service.required]
+}
+
+# The policy moved to workspaces/gcp-bootstrap: a project has one, however many clusters it has. Terraform
+# forgets the old one instead of resetting it, because a reset allows every image.
+removed {
+  from = google_binary_authorization_policy.temporal_allowlist
+  lifecycle {
+    destroy = false
+  }
 }

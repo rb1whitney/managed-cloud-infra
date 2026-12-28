@@ -96,30 +96,6 @@ variable "flow_log_traffic_type" {
   default = "REJECT"
 }
 
-variable "enable_guardduty_eks_runtime" {
-  description = "Enable GuardDuty EKS Audit Logs and Runtime Monitoring"
-  type        = bool
-  default     = false
-}
-
-variable "enable_account_baseline" {
-  description = "Enable AWS account security baseline (multi-region CloudTrail and regional GuardDuty)"
-  type        = bool
-  default     = false
-}
-
-variable "enable_s3_account_block" {
-  description = "Block public access to every S3 bucket in the account; turning it off again lifts that protection everywhere"
-  type        = bool
-  default     = false
-}
-
-variable "allow_audit_log_deletion" {
-  description = "Let Terraform delete the CloudTrail bucket with its logs; only for throwaway accounts"
-  type        = bool
-  default     = false
-}
-
 variable "route53_hosted_zone_id" {
   description = "Optional Route53 Hosted Zone ID for cert-manager/external-dns; empty fails closed (no write access)"
   type        = string
