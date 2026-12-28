@@ -38,7 +38,8 @@ resource "google_project_iam_member" "external_secrets" {
   condition {
     title       = "scope-secrets-to-project-env-prefix"
     description = "Restrict External Secrets Operator access to secrets prefixed for this project and environment"
-    expression  = "resource.name.startsWith(\"projects/${var.project_id}/secrets/${var.project_name}-${var.environment}-\")"
+    # Secret Manager puts the project number in resource.name, so only the part after it can be compared
+    expression = "resource.name.extract('/secrets/{name}/versions/').startsWith('${var.project_name}-${var.environment}-')"
   }
 }
 

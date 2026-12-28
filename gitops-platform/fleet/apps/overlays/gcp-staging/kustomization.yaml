@@ -38,6 +38,36 @@ patches:
         path: /spec/secretStoreRef/name
         value: gcp-secret-manager
   - target:
+      kind: ExternalSecret
+      name: edge-gateway-secrets
+      group: external-secrets.io
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: three-service-mesh-staging-edge-gateway
+  - target:
+      kind: ExternalSecret
+      name: cloud-boot-app-secrets
+      group: external-secrets.io
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: three-service-mesh-staging-cloud-boot-app
+      - op: replace
+        path: /spec/data/1/remoteRef/key
+        value: three-service-mesh-staging-cloud-boot-app
+      - op: replace
+        path: /spec/data/2/remoteRef/key
+        value: three-service-mesh-staging-cloud-boot-app
+  - target:
+      kind: ExternalSecret
+      name: audit-service-secrets
+      group: external-secrets.io
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: three-service-mesh-staging-audit-service
+  - target:
       kind: AuthorizationPolicy
       name: edge-gateway-allow-ingress
     patch: |-

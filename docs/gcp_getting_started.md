@@ -135,6 +135,8 @@ export GKE_CLUSTER_ENDPOINT="https://$(terraform -chdir=workspaces/gcp output -r
 # Seed GCP Secret Manager values before ESO syncs Wave -1 (rules: config/secrets.json)
 python3 bin/generate_secrets.py gcp --project "${GCP_PROJECT_ID}" \
   --only edge-gateway --only cloud-boot-app --only audit-service
+# Self-signed gateway certificate, valid for 30 days: run this again to renew it
+ENV=dev ./bin/seed_gateway_cert.sh gcp
 
 # Install gke-gcloud-auth-plugin and isolate KUBECONFIG from on-prem /etc/rancher/k3s/k3s.yaml
 gcloud components install gke-gcloud-auth-plugin --quiet
@@ -178,7 +180,7 @@ Expected `verify_deployment.py gcp` coverage (`22/22 PASS`):
 - `platform/istio-system/istiod-asm-managed` (`webhooks=2`), `istio-gateway` (`availableReplicas=1`), `external-secrets` (`availableReplicas=1`)
 - `namespace/cloud-boot-app` (`istio.io/rev=asm-managed`), `istio/strict-mtls` (`STRICT`), `istio/authorization-policy` (`<project>.svc.id.goog` principals)
 - All 3 pods (`edge-gateway`, `cloud-boot-app`, `audit-service`) `app_ready=True, istio-proxy_ready=True`
-- `ClusterSecretStore/gcp-secret-manager` + 3 `ExternalSecret`s `Ready=True`
+- `ClusterSecretStore/gcp-secret-manager` + 4 `ExternalSecret`s `Ready=True`
 - Live E2E through `istio-gateway` LB: `GET /healthz` (`200`), HMAC-signed `POST /api/events` (`201`), `GET /api/overview` (`200`, `secret_loaded=True, cloud_boot_ok=True`)
 - Negative enforcement probes (using the deployed `audit-service` image with Autopilot-sized requests and a 300s startup wait): `negative/plaintext-reachability` (TCP connects), `negative/plaintext-rejected` (dropped by STRICT mTLS), `negative/unauthorized-identity-403` (HTTP `403` with `RBAC: access denied`)
 

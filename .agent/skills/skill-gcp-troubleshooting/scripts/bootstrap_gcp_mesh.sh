@@ -21,15 +21,11 @@ fi
 
 gcloud container clusters get-credentials "$CLUSTER_NAME" --region us-central1 --project "$PROJECT_ID"
 
-for sec in edge-gateway audit-service; do
-  if ! gcloud secrets describe "$sec" --project "$PROJECT_ID" >/dev/null 2>&1; then
-    key=$([[ "$sec" == "edge-gateway" ]] && echo "EDGE_API_KEY" || echo "AUDIT_SIGNING_KEY")
-    printf '{"%s":"%s"}' "$key" "$(openssl rand -hex 24)" | gcloud secrets create "$sec" --data-file=- --project "$PROJECT_ID"
-  fi
-done
-if ! gcloud secrets describe cloud-boot-app --project "$PROJECT_ID" >/dev/null 2>&1; then
-  printf '{"DATABASE_PASSWORD":"%s","APP_API_KEY":"%s"}' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" | \
-    gcloud secrets create cloud-boot-app --data-file=- --project "$PROJECT_ID"
+# Existing values are kept; the names carry the environment, which is all External Secrets may read
+python3 "${ROOT_DIR}/bin/generate_secrets.py" gcp --project "$PROJECT_ID" --env "$ENV_NAME" \
+  --only edge-gateway --only cloud-boot-app --only audit-service
+if ! gcloud secrets describe "three-service-mesh-${ENV_NAME}-gateway-tls" --project "$PROJECT_ID" >/dev/null 2>&1; then
+  ENV="$ENV_NAME" GCP_PROJECT_ID="$PROJECT_ID" "${ROOT_DIR}/bin/seed_gateway_cert.sh" gcp
 fi
 
 helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
