@@ -8,7 +8,7 @@ This document specifies the AWS architecture for `managed-cloud-infra`: a Kubern
 
 1. **Two-tier IaC:** `workspaces/aws-bootstrap` owns the permanent pieces (budget, state bucket, deployer role). `workspaces/aws` owns disposable per-environment infrastructure.
 2. **No long-lived keys:** `aws login` issues temporary credentials, Terraform assumes `terraform-deployer`, pods use IAM Roles for Service Accounts (IRSA). No access keys or IAM users exist for this platform.
-3. **Cloud-neutral workload base:** `gitops-platform/fleet/apps/base/three-service-mesh/` has no AWS settings. Only `overlays/aws`, `overlays/aws-staging` and `values-aws*.yaml` do.
+3. **Cloud-neutral workload base:** `gitops-platform/fleet/apps/base/three-service-mesh/` has no AWS settings. Only `clouds/aws` and `values-aws*.yaml` do; names come from tfvars ([configuration](configuration.md)).
 4. **Credit-aware:** Free-plan eligible instance types, one NAT gateway in dev, destroy between sessions.
 
 ### Account model
@@ -154,7 +154,7 @@ The `credential_process` bridge exists because `modules/aws` pins the AWS provid
 
 ## 5. Layer 3: Platform, Service Mesh & Secrets (`gitops-platform/`)
 
-Values are layered: `values.yaml`, `values-aws.yaml`, (`values-aws-staging.yaml`), then cluster-specific values printed by `bin/render_aws_values.sh` (VPC ID, role ARNs, allowed CIDR). Those are never committed.
+Values are layered: `values.yaml`, `values-aws.yaml`, (`values-aws-staging.yaml`), then cluster-specific values printed by `bin/render_platform_values.sh` (VPC ID, role ARNs, allowed CIDR). Those are never committed.
 
 ### 5.1 Components and sync waves
 | Wave | Component | Version | AWS specifics |

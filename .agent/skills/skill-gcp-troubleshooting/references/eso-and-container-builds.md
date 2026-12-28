@@ -1,14 +1,14 @@
 # External Secrets Operator (ESO) & Container Build Hygiene
 
-## 1. GitOps Bootstrap Ordering (`gitops-platform` -> Webhook -> `overlays/gcp`)
-- **Symptom**: `kubectl apply -k gitops-platform/fleet/apps/overlays/gcp` fails with:
+## 1. GitOps Bootstrap Ordering (`gitops-platform` -> Webhook -> application)
+- **Symptom**: `bin/render_overlay.py gcp | kubectl apply -f -` fails with:
   - `no matches for kind "ClusterSecretStore" in version "external-secrets.io/v1"`, or
   - `no endpoints available for service "external-secrets-webhook"`.
 - **Fix**:
   1. Install ArgoCD (`helm upgrade --install argocd argo/argo-cd ...`).
   2. Apply root `gitops-platform` Application CRs (`helm template gitops-platform ./gitops-platform | kubectl apply -f -`).
   3. Wait for ESO webhook readiness: `kubectl rollout status deployment/external-secrets-webhook -n external-secrets --timeout=180s`.
-  4. Apply `kubectl apply -k gitops-platform/fleet/apps/overlays/gcp`.
+  4. Apply `bin/render_overlay.py gcp | kubectl apply -f -`.
 
 ## 2. `SecretSyncedError`: `secretmanager.versions.access` Denied
 - **Cause A (Unseeded Secrets)**: `edge-gateway`, `cloud-boot-app`, and `audit-service` secrets do not exist in GCP Secret Manager yet.

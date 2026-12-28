@@ -116,3 +116,26 @@ output "vpc_id" {
   description = "VPC this configuration created; empty if it uses an existing one"
   value       = local.create_vpc ? aws_vpc.main[0].id : ""
 }
+
+output "deployment" {
+  description = "Every name the scripts and manifests need, so that none of them builds one itself (bin/deployment.py)"
+  value = {
+    cloud                      = "aws"
+    account_id                 = data.aws_caller_identity.current.account_id
+    project_name               = var.project_name
+    environment                = var.environment
+    region                     = data.aws_region.current.name
+    cluster_name               = aws_eks_cluster.main.name
+    vpc_id                     = local.create_vpc ? aws_vpc.main[0].id : ""
+    registry                   = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.name}.amazonaws.com/${local.name}"
+    secret_prefix              = "${var.project_name}/${var.environment}"
+    openbao_init_secret        = aws_secretsmanager_secret.openbao_init.name
+    openbao_kms_key_id         = aws_kms_key.openbao.key_id
+    log_group                  = aws_cloudwatch_log_group.application.name
+    aws_lb_controller_role_arn = module.irsa_aws_lb_controller.role_arn
+    external_secrets_role_arn  = module.irsa_external_secrets.role_arn
+    fluent_bit_role_arn        = module.irsa_fluent_bit.role_arn
+    openbao_role_arn           = module.irsa_openbao.role_arn
+    trivy_operator_role_arn    = module.irsa_trivy_operator.role_arn
+  }
+}

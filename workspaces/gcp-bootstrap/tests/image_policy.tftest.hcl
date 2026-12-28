@@ -15,6 +15,7 @@ mock_provider "random" {
 }
 
 variables {
+  project_name         = "three-service-mesh"
   billing_account_id   = "000000-000000-000000"
   developer_user_email = "dev@example.com"
 }
@@ -70,10 +71,10 @@ run "dry_run_only_logs" {
 
 run "features_bring_their_own_images" {
   variables {
-    enable_binauthz_enforcement        = true
-    allow_temporal_images = true
-    enable_cross_cloud                 = true
-    binauthz_extra_images              = ["ghcr.io/example/tool:*"]
+    enable_binauthz_enforcement = true
+    allow_temporal_images       = true
+    enable_cross_cloud          = true
+    binauthz_extra_images       = ["ghcr.io/example/tool:*"]
   }
 
   assert {

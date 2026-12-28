@@ -1,6 +1,8 @@
 from pathlib import Path
-import subprocess
+
 import yaml
+
+import deployments
 
 MCI_ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,7 +47,7 @@ def test_trivy_operator_gke_autopilot_compatible():
     assert vo["trivy"]["resources"]["requests"]["memory"] == "512Mi"
 
 
-def test_trivy_operator_aws_irsa_and_render_script():
+def test_trivy_operator_aws_irsa_and_render_script(tmp_path):
     aws = _load_yaml("gitops-platform/values-aws.yaml")["apps"]["trivy-operator"]
     vo = aws["valuesObject"]
     assert vo["trivy"]["command"] == "image"
@@ -66,28 +68,11 @@ def test_trivy_operator_aws_irsa_and_render_script():
     assert 'module "wi_trivy_operator"' in gcp_wi
     assert "roles/artifactregistry.reader" in gcp_wi
 
-    env = {
-        "CLUSTER_NAME": "c",
-        "AWS_REGION": "us-east-2",
-        "VPC_ID": "vpc-1",
-        "LBC_ROLE_ARN": "arn:aws:iam::1:role/lbc",
-        "ESO_ROLE_ARN": "arn:aws:iam::1:role/eso",
-        "ALLOWED_CIDR": "1.2.3.4/32",
-        "OPENBAO_ROLE_ARN": "arn:aws:iam::1:role/bao",
-        "OPENBAO_KMS_KEY_ID": "kms-1",
-        "FLUENTBIT_ROLE_ARN": "arn:aws:iam::1:role/fb",
-        "TRIVY_ROLE_ARN": "arn:aws:iam::1:role/trivy",
-    }
-    res = subprocess.run(
-        ["bash", str(MCI_ROOT / "bin" / "render_aws_values.sh")],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    res = deployments.run(deployments.aws(), tmp_path, "render_platform_values.sh", "aws", ALLOWED_CIDR="203.0.113.10/32")
+    assert res.returncode == 0, res.stderr
     rendered = yaml.safe_load(res.stdout)
     ann = rendered["apps"]["trivy-operator"]["valuesObject"]["serviceAccount"]["annotations"]
-    assert ann["eks.amazonaws.com/role-arn"] == "arn:aws:iam::1:role/trivy"
+    assert ann["eks.amazonaws.com/role-arn"] == deployments.aws()["trivy_operator_role_arn"]
 
 
 def test_trivy_ci_workflow_and_ignore_file():

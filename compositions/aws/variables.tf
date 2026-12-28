@@ -97,3 +97,8 @@ variable "cross_cloud_gke_issuer" {
   type        = string
   default     = ""
 }
+
+variable "services" {
+  description = "Services to run; on AWS each gets an image repository and a runtime secret"
+  type        = list(string)
+}

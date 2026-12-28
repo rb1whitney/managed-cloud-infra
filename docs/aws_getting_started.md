@@ -105,7 +105,7 @@ aws iam get-role --role-name AccountFullAccessRole --query Role.Arn --output tex
 ```bash
 export DEVELOPER_ARN=$(aws iam get-role --role-name AccountFullAccessRole --query Role.Arn --output text)
 terraform -chdir=workspaces/aws-bootstrap init
-terraform -chdir=workspaces/aws-bootstrap plan \
+terraform -chdir=workspaces/aws-bootstrap plan -var-file=../../config/project.tfvars \
   -var="developer_principal_arn=${DEVELOPER_ARN}" \
   -var="notification_email=<ALERT_EMAIL>" -out=tfplan
 terraform -chdir=workspaces/aws-bootstrap apply tfplan
@@ -126,7 +126,6 @@ aws configure set region us-east-2 --profile mci-deployer
 Set these **once per shell**. Everything below depends on them.
 ```bash
 export ENV=dev                 # dev | staging
-export OVERLAY=aws             # aws (dev) | aws-staging
 export AWS_REGION=us-east-2
 export AWS_PROFILE=mci-deployer
 export STATE_BUCKET=$(terraform -chdir=workspaces/aws-bootstrap output -raw state_bucket_name)
@@ -136,13 +135,15 @@ export KUBECONFIG="${HOME}/.kube/eks-${ENV}.yaml"
 ```
 
 ### 6.2 Terraform
+Names are set in two files and nowhere else: `config/project.tfvars` (project name) and `workspaces/aws/envs/<env>.tfvars` (region, size, services, image tag). The scripts below read them back from the Terraform output `deployment`; see [configuration](configuration.md).
+
 ```bash
 terraform -chdir=workspaces/aws init -reconfigure \
   -backend-config="bucket=${STATE_BUCKET}" \
   -backend-config="key=platform/${ENV}/terraform.tfstate" \
   -backend-config="region=${AWS_REGION}"
 
-terraform -chdir=workspaces/aws plan -var-file="envs/${ENV}.tfvars" \
+terraform -chdir=workspaces/aws plan -var-file=../../config/project.tfvars -var-file="envs/${ENV}.tfvars" \
   -var="eks_endpoint_public_cidrs=[\"${MY_IP}\"]" -out="${ENV}.tfplan"
 ```
 Read the plan before applying:
@@ -152,32 +153,29 @@ Read the plan before applying:
 
 ```bash
 terraform -chdir=workspaces/aws apply "${ENV}.tfplan"
-export CLUSTER_NAME=$(terraform -chdir=workspaces/aws output -raw cluster_name)
-export VPC_ID=$(terraform -chdir=workspaces/aws output -raw vpc_id)
-aws eks update-kubeconfig --name "${CLUSTER_NAME}" --region "${AWS_REGION}" --profile mci-deployer
+names=$(python3 bin/deployment.py aws) && eval "${names}"     # CLUSTER_NAME, REGION, REGISTRY, SERVICES and the rest
+aws eks update-kubeconfig --name "${CLUSTER_NAME}" --region "${REGION}" --profile mci-deployer
 kubectl get nodes -L topology.kubernetes.io/zone     # 2 Ready (dev), different zones
 ```
 
 ### 6.3 Build and push images
 ```bash
-export REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
-aws ecr get-login-password --region "${AWS_REGION}" | podman login --username AWS --password-stdin "${REGISTRY}"
+aws ecr get-login-password --region "${REGION}" | podman login --username AWS --password-stdin "${REGISTRY%%/*}"
 
 # ../cloud-boot-app must be on an up-to-date master: older code has no PostgreSQL driver
 # Ensure ../cloud-boot-app/.dockerignore excludes **/.terraform to avoid build-context OOM
-for svc in edge-gateway audit-service cloud-boot-app; do
-  context="apps/${svc}"; [ "${svc}" = cloud-boot-app ] && context=../cloud-boot-app
-  image="${REGISTRY}/three-service-mesh-${ENV}/${svc}:v0.1.1"   # must match newTag in the overlay
-  podman build -t "${image}" "${context}" && podman push "${image}"
+for svc in $(python3 bin/deployment.py aws services); do
+  context="apps/${svc}"; [ -d "${context}" ] || context="../${svc}"
+  podman build -t "${REGISTRY}/${svc}:${IMAGE_TAG}" "${context}" && podman push "${REGISTRY}/${svc}:${IMAGE_TAG}"
 done
 ```
-Tags are immutable: to push a rebuild, use a new tag and update `overlays/${OVERLAY}/kustomization.yaml`.
+Tags are immutable: to push a rebuild, set a new `image_tag` in the tfvars file and apply it.
 
 ### 6.4 Seed secrets
 `bin/generate_secrets.py` draws random values from the rules in `config/secrets.json` and sends them to Secrets Manager on standard input, never to disk or Terraform state.
 ```bash
-python3 bin/generate_secrets.py aws --env "${ENV}" --dry-run                  # names, rules and strength
-python3 bin/generate_secrets.py aws --env "${ENV}" --only edge-gateway --only cloud-boot-app --only audit-service
+python3 bin/generate_secrets.py aws --dry-run                  # names, rules and strength
+python3 bin/generate_secrets.py aws --only edge-gateway --only cloud-boot-app --only audit-service
 ```
 To change what a value looks like, edit its rule and preview it before storing anything:
 ```bash
@@ -190,23 +188,18 @@ A stored value is kept, and keys newly added to `config/secrets.json` are added 
 ### 6.5 Platform (ArgoCD + charts)
 Grafana reads its admin password from a cluster Secret that must exist first:
 ```bash
-python3 bin/generate_secrets.py aws --env "${ENV}" --only grafana-admin     # needs the cluster context
+python3 bin/generate_secrets.py aws --only grafana-admin     # needs the cluster context
 ```
 ```bash
 kubectl apply -f gitops-platform/aws-cluster/storageclass.yaml     # gp3 default, or volumes stay Pending
-export OPENBAO_ROLE_ARN=$(terraform -chdir=workspaces/aws output -raw openbao_role_arn)
-export OPENBAO_KMS_KEY_ID=$(terraform -chdir=workspaces/aws output -raw openbao_kms_key_id)
-export FLUENTBIT_ROLE_ARN=$(terraform -chdir=workspaces/aws output -raw fluent_bit_role_arn)
 export ALLOWED_CIDR="${MY_IP}"
-export LBC_ROLE_ARN=$(terraform -chdir=workspaces/aws output -raw aws_lb_controller_role_arn)
-export ESO_ROLE_ARN=$(terraform -chdir=workspaces/aws output -raw external_secrets_role_arn)
-./bin/render_aws_values.sh > "${HOME}/.kube/mci-${ENV}-values.yaml"
+./bin/render_platform_values.sh aws > "${HOME}/.kube/mci-${ENV}-values.yaml"
 
 helm repo add argo https://argoproj.github.io/argo-helm && helm repo update
 helm upgrade --install argocd argo/argo-cd -n argocd --create-namespace --set server.service.type=ClusterIP --wait
 
-values=(-f gitops-platform/values.yaml -f gitops-platform/values-aws.yaml)
-[ "${ENV}" = staging ] && values+=(-f gitops-platform/values-aws-staging.yaml)
+values=(-f gitops-platform/values.yaml)
+for file in $(python3 bin/deployment.py aws platform_values_files); do values+=(-f "gitops-platform/${file}"); done
 values+=(-f "${HOME}/.kube/mci-${ENV}-values.yaml")
 helm template gitops-platform ./gitops-platform "${values[@]}" | kubectl apply -f -
 
@@ -225,18 +218,17 @@ All applications should be `Healthy` (OpenBao stays `Progressing` until 6.8). `i
 
 ### 6.6 Application
 ```bash
-kubectl kustomize "gitops-platform/fleet/apps/overlays/${OVERLAY}" \
-  | sed "s/AWS_ACCOUNT_ID/${ACCOUNT_ID}/g" | kubectl apply -f -
+bin/render_overlay.py aws | kubectl apply -f -
 kubectl rollout status deploy -n cloud-boot-app --timeout=300s
 ```
 > [!IMPORTANT]
-> Do not apply `fleet/clusters/three-service-mesh-applicationset.yaml`: it syncs from Git, where the account ID is still a placeholder.
+> Do not apply `overlays/aws` directly: this public repository holds only example values. For ArgoCD, commit the output of `bin/render_overlay.py` to a repository you own; see [configuration](configuration.md#argocd).
 
 ### 6.7 HTTPS certificate
 The platform has no domain, so the gateway uses a self-signed certificate for the load balancer name. Run once the load balancer has a hostname:
 ```bash
 export GW=$(kubectl get svc istio-gateway -n istio-system -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
-GATEWAY_HOST="${GW}" ./bin/seed_gateway_cert.sh          # needs ENV and AWS_REGION
+GATEWAY_HOST="${GW}" ./bin/seed_gateway_cert.sh
 kubectl wait --for=condition=Ready externalsecret/gateway-tls -n istio-system --timeout=300s
 ```
 It expires after 30 days. A rebuilt load balancer has a new name: run it again.
@@ -244,7 +236,7 @@ It expires after 30 days. A rebuilt load balancer has a new name: run it again.
 ### 6.8 OpenBao
 ```bash
 kubectl wait --for=jsonpath='{.status.phase}'=Running pod/openbao-0 -n openbao --timeout=300s
-./bin/init_openbao.sh                                  # needs ENV and AWS_REGION; safe to repeat
+./bin/init_openbao.sh                                  # safe to repeat
 kubectl exec -n openbao openbao-0 -- bao status        # Initialized true, Sealed false
 ```
 Never print or copy the init secret unless you are recovering.
@@ -261,7 +253,7 @@ kubectl apply -f crossplane/examples/claim-aws-profile.yaml
 kubectl get threeservicemesh -n cloud-boot-app         # SYNCED True, READY True
 ```
 > [!WARNING]
-> Do not apply `crossplane/examples/claim-aws.yaml` yet: it would sync the unrendered overlay from Git over the running services.
+> Do not apply `crossplane/examples/claim-aws.yaml` as it is: its `repoURL` and `path` are examples. Point them at your own rendered manifests first.
 
 ### 6.10 Gatekeeper policy and mesh tracing
 ```bash
@@ -372,7 +364,7 @@ MCI=projects/managed-cloud-infra
 
 # 2. AWS resources, bridged to Kubernetes
 /usr/bin/python3 $SC/aws_catalog.py --region "${AWS_REGION}" --profile mci-deployer \
-  --role-prefix three-service-mesh \
+  --role-prefix "${PROJECT_NAME}" \
   --merge-with $MCI/graphify-out/aws-k8s-${ENV}.json --out $MCI/graphify-out/aws-unified-${ENV}.json
 ```
 `aws_catalog.py` exit codes: `0` complete, `1` partial (failed calls listed under `graph.incomplete`), `2` credentials unusable.
@@ -380,8 +372,8 @@ MCI=projects/managed-cloud-infra
 ### 8.1 Questions to ask it
 ```bash
 Q="/usr/bin/python3 $SC/semantic_query.py --graph $MCI/graphify-out/aws-unified-${ENV}.json"
-$Q impact aws:secret/three-service-mesh/${ENV}/edge-gateway       # who depends on this secret
-$Q impact aws:ecr-repository/three-service-mesh-${ENV}/edge-gateway
+$Q impact aws:secret/${SECRET_PREFIX}/edge-gateway       # who depends on this secret
+$Q impact aws:ecr-repository/${REGISTRY#*/}/edge-gateway
 $Q lineage "eks-cluster/${CLUSTER_NAME}" --depth 2 --mermaid       # diagram
 $Q query terraform-deployer
 ```
@@ -396,9 +388,9 @@ Expected for the first command: `ExternalSecret`, Kubernetes `Secret`, `Deployme
 
 **Daily / idle teardown** (keeps bootstrap):
 ```bash
-export CLUSTER_NAME VPC_ID AWS_REGION KUBECONFIG    # from section 6
+export KUBECONFIG    # from section 6
 ./bin/pre_destroy_aws.sh
-terraform -chdir=workspaces/aws plan -destroy -var-file="envs/${ENV}.tfvars" \
+terraform -chdir=workspaces/aws plan -destroy -var-file=../../config/project.tfvars -var-file="envs/${ENV}.tfvars" \
   -var="eks_endpoint_public_cidrs=[\"${MY_IP}\"]" -out="${ENV}-destroy.tfplan"
 terraform -chdir=workspaces/aws apply "${ENV}-destroy.tfplan"
 ```
@@ -419,7 +411,7 @@ On `dev` the destroy took about 11 minutes and left no clusters, instances, NAT 
 ## 10. Staging (HA) — not yet run
 Destroy `dev` first (credits and vCPUs). Then repeat sections 6 to 9 with:
 ```bash
-export ENV=staging OVERLAY=aws-staging
+export ENV=staging
 export KUBECONFIG="${HOME}/.kube/eks-staging.yaml"
 ```
 Expect 3 nodes, 2 NAT gateways and 2 replicas per service. Estimated $0.52/hour, so keep it only long enough to test:
@@ -458,5 +450,5 @@ kubectl uncordon "${node}"
 | `ExternalSecret` `SecretSyncedError` | Value not seeded, or wrong `ENV` |
 | VPC delete hangs | Leftover load balancer, network interface or security group |
 | `ResourceAlreadyExistsException` on the log group | EKS recreated it during destroy; delete it, re-apply |
-| `AccessDenied` on `iam:*` as deployer | A resource name outside the `three-service-mesh-*` prefix |
+| `AccessDenied` on `iam:*` as deployer | A resource name outside the `<project_name>-*` prefix |
 | Commands fail after some hours | Session expired; sign in again |

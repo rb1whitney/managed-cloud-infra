@@ -1,7 +1,7 @@
 """Guards for a public repository: rendered cloud identifiers must never be committed.
 
-bin/render_cloud_overlays.sh rewrites overlays in place; committing its output once
-already published a real GCP project ID and a live GKE endpoint IP.
+A script once wrote real values into the overlays, and committing that
+published a real GCP project ID and a live GKE endpoint IP.
 """
 from pathlib import Path
 import ipaddress
@@ -12,8 +12,6 @@ import yaml
 
 MCI_ROOT = Path(__file__).resolve().parents[1]
 
-GCP_OVERLAYS = ["gitops-platform/fleet/apps/overlays/gcp", "gitops-platform/fleet/apps/overlays/gcp-staging"]
-AWS_OVERLAYS = ["gitops-platform/fleet/apps/overlays/aws", "gitops-platform/fleet/apps/overlays/aws-staging"]
 # AWS documentation account ID; the only 12-digit account allowed in tracked files.
 DOC_ACCOUNT_ID = "111122223333"
 
@@ -30,29 +28,19 @@ def _tracked_text_files():
             continue
 
 
-def test_gcp_overlays_use_project_placeholder():
-    for overlay in GCP_OVERLAYS:
-        for name in ("kustomization.yaml", "cluster-secret-store.yaml"):
-            text = (MCI_ROOT / overlay / name).read_text(encoding="utf-8")
-            assert "GCP_PROJECT_ID" in text, f"{overlay}/{name} lost its GCP_PROJECT_ID placeholder"
-            store = yaml.safe_load(text) if name == "cluster-secret-store.yaml" else None
-            if store:
-                assert store["spec"]["provider"]["gcpsm"]["projectID"] == "GCP_PROJECT_ID"
+def test_overlays_commit_example_values_only():
+    for cloud in ("aws", "gcp"):
+        path = MCI_ROOT / "gitops-platform/fleet/apps/overlays" / cloud / "deployment.yaml"
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))["data"]
+        assert data["secret_prefix"].startswith("example"), path
+        assert data["registry"].startswith((f"{DOC_ACCOUNT_ID}.dkr.ecr.", "us-central1-docker.pkg.dev/example-project/")), path
 
 
-def test_aws_overlays_use_account_placeholder():
-    for overlay in AWS_OVERLAYS:
-        text = (MCI_ROOT / overlay / "kustomization.yaml").read_text(encoding="utf-8")
-        assert "AWS_ACCOUNT_ID.dkr.ecr." in text
-        assert not re.search(r"\b\d{12}\.dkr\.ecr\.", text)
-
-
-def test_applicationset_cluster_endpoints_are_placeholders():
-    appset = yaml.safe_load(
-        (MCI_ROOT / "gitops-platform/fleet/clusters/three-service-mesh-applicationset.yaml").read_text(encoding="utf-8")
-    )
-    clusters = {e["env"]: e["cluster"] for e in appset["spec"]["generators"][0]["list"]["elements"]}
-    assert clusters == {"aws": "https://EKS_CLUSTER_ENDPOINT", "gcp": "https://GKE_CLUSTER_ENDPOINT"}
+def test_applicationset_takes_clusters_and_paths_from_argocd():
+    text = (MCI_ROOT / "gitops-platform/fleet/clusters/three-service-mesh-applicationset.yaml").read_text(encoding="utf-8")
+    spec = yaml.safe_load(text)["spec"]
+    assert list(spec["generators"][0]) == ["clusters"]
+    assert "https://" not in text
 
 
 def test_no_real_account_ids_or_public_ips_tracked():

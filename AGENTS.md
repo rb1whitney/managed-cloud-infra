@@ -5,7 +5,7 @@ IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning for an
 [Repo Index]|root:.
 |apps/edge-gateway:{main.go,main_test.go,go.mod,Dockerfile,Makefile,README.md}
 |apps/audit-service:{audit_service/server.py,tests/test_server.py,Dockerfile,Makefile,README.md}
-|bin:{bootstrap.sh,fetch_istio_charts.sh,seed_local_platform.sh,pre_destroy_gcp.sh,render_cloud_overlays.sh,verify_deployment.py}
+|bin:{bootstrap.sh,fetch_istio_charts.sh,seed_local_platform.sh,pre_destroy_gcp.sh,deployment.py,render_overlay.py,render_platform_values.sh,verify_deployment.py}
 |tests:{test_consolidated_infra.py,test_local_platform.py,test_verify_deployment.py}
 |compositions/aws:{versions.tf,providers.tf,variables.tf,main.tf,outputs.tf}
 |compositions/gcp:{versions.tf,providers.tf,data.tf,variables.tf,main.tf,outputs.tf}
@@ -14,8 +14,8 @@ IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning for an
 |modules/common/kubernetes-addons:{main.tf,variables.tf}
 |workspaces/local:{providers.tf,variables.tf,main.tf,outputs.tf}
 |workspaces/local-platform:{providers.tf,variables.tf,main.tf,imports.tf,outputs.tf,values/*.yaml,manifests/*.yaml,host/k3s/{10-flags.conf,registries.yaml}}
-|workspaces/aws:{providers.tf,variables.tf,main.tf,outputs.tf,envs/dev.tfvars,envs/prod.tfvars}
-|workspaces/gcp:{providers.tf,variables.tf,main.tf,outputs.tf,envs/dev.tfvars,envs/prod.tfvars}
+|workspaces/aws:{providers.tf,variables.tf,main.tf,outputs.tf,envs/{dev,staging,prod}.tfvars}
+|workspaces/gcp:{providers.tf,variables.tf,main.tf,outputs.tf,envs/{dev,staging,prod}.tfvars}
 |workspaces/gcp-bootstrap:{versions.tf,variables.tf,main.tf,outputs.tf}
 |gitops-platform:{Chart.yaml,values.yaml,templates/cluster-apps.yaml}
 |gitops-platform/fleet/apps/base/three-service-mesh:{kustomization.yaml,namespace.yaml,secrets.yaml,edge-gateway.yaml,cloud-boot-app.yaml,audit-service.yaml,istio-mesh.yaml}
@@ -26,15 +26,17 @@ IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning for an
 |crossplane:{apis/xthreeservicemesh.yaml,compositions/{composition-local.yaml,composition-aws.yaml,composition-gcp.yaml},examples/{claim-local.yaml,claim-aws.yaml,claim-gcp.yaml}}
 |docs:{local_cluster.md,gcp_architecture.md,gcp_getting_started.md}
 |gitops-platform/fleet/apps/overlays/local:{kustomization.yaml,cluster-secret-store.yaml}
-|gitops-platform/fleet/apps/overlays/aws:{kustomization.yaml,cluster-secret-store.yaml}
-|gitops-platform/fleet/apps/overlays/gcp:{kustomization.yaml,cluster-secret-store.yaml}
+|gitops-platform/fleet/apps/clouds/{aws,gcp}:{kustomization.yaml,cluster-secret-store.yaml,gateway-tls.yaml}
+|gitops-platform/fleet/apps/overlays/{aws,gcp}:{kustomization.yaml,deployment.yaml} (example values)
+|config/project.tfvars (project name)
 |gitops-platform/fleet/clusters:{three-service-mesh-applicationset.yaml}
 |graphify-out:{graph.json}
 
 ## Architecture & Portability Rules
 - **Layer Separation**: Terraform provisions cloud/cluster foundation (`VPC`, `EKS`/`GKE`, `ECR`/`AR`, `IAM`/IRSA/Workload Identity, `SSM Bastion`, Secrets Manager). ArgoCD + Kustomize provisions K8s workloads, Istio policies, and `ExternalSecret` bindings.
-- **Zero Cloud-Specific Config in Base**: Keep `gitops-platform/fleet/apps/base/three-service-mesh/` cloud-agnostic; put `ClusterSecretStore`, image registries, and `remoteRef` prefixes in `overlays/{local,aws,gcp}/`.
-- **Single GitOps Owner**: `workspaces/local/main.tf` owns `three-service-mesh-local`; `three-service-mesh-applicationset.yaml` owns `aws` and `gcp`.
+- **Zero Cloud-Specific Config in Base**: Keep `gitops-platform/fleet/apps/base/three-service-mesh/` cloud-agnostic; put `ClusterSecretStore`, image registries, and `remoteRef` prefixes in `clouds/{aws,gcp}/` or `overlays/local/`.
+- **Names Only in tfvars**: Never write a project, account, region, registry or secret name in a script or manifest. Read `bin/deployment.py` (Terraform output `deployment`); see `docs/configuration.md`.
+- **Single GitOps Owner**: `workspaces/local/main.tf` owns `three-service-mesh-local`; `three-service-mesh-applicationset.yaml` owns the clusters labelled for it.
 
 ## Empirical Platform Insights
 

@@ -1,5 +1,5 @@
 locals {
-  app_secret_names = toset(["edge-gateway", "cloud-boot-app", "audit-service", "gateway-tls"])
+  app_secret_names = toset(concat(var.services, ["gateway-tls"]))
 }
 
 resource "aws_secretsmanager_secret" "services" {

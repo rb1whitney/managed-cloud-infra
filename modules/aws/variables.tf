@@ -138,3 +138,8 @@ variable "enable_karpenter" {
   default     = false
   description = "Enable Karpenter via EKS Blueprints Addons (disable during private-EKS bootstrap; enable post-SSM tunnel)"
 }
+
+variable "services" {
+  description = "Services to run; on AWS each gets an image repository and a runtime secret"
+  type        = list(string)
+}

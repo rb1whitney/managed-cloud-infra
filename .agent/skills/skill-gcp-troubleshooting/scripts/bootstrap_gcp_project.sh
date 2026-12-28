@@ -10,6 +10,7 @@ BOOTSTRAP_DIR="${ROOT_DIR}/workspaces/gcp-bootstrap"
 
 terraform -chdir="$BOOTSTRAP_DIR" init -input=false
 terraform -chdir="$BOOTSTRAP_DIR" plan -input=false \
+  -var-file="../../config/project.tfvars" \
   -var="billing_account_id=${BILLING_ID}" \
   -var="developer_user_email=${DEV_EMAIL}" \
   -out=tfplan
@@ -20,6 +21,7 @@ if ! terraform -chdir="$BOOTSTRAP_DIR" apply -input=false tfplan; then
   gcloud auth application-default set-quota-project "$PROJECT_ID"
   USER_PROJECT_OVERRIDE=true GOOGLE_BILLING_PROJECT="$PROJECT_ID" \
     terraform -chdir="$BOOTSTRAP_DIR" plan -input=false \
+      -var-file="../../config/project.tfvars" \
       -var="billing_account_id=${BILLING_ID}" \
       -var="developer_user_email=${DEV_EMAIL}" \
       -out=tfplan

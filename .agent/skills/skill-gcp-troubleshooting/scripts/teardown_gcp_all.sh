@@ -21,9 +21,8 @@ MY_IP="${MY_IP:-$(curl -s --max-time 5 https://ifconfig.me || echo "10.0.0.0")}"
 [[ "$MY_IP" == */* ]] || MY_IP="${MY_IP}/32"
 
 TF_VARS=(
-  -var="enable_gcp=true"
-  -var="project_name=three-service-mesh"
-  -var="environment=${ENV_NAME}"
+  -var-file="../../config/project.tfvars"
+  -var-file="envs/${ENV_NAME}.tfvars"
   -var="gcp_project_id=${GCP_PROJECT_ID}"
   -var="impersonate_service_account=${DEPLOYER_SA}"
   -var="master_authorized_cidrs=[{cidr_block=\"${MY_IP}\",display_name=\"workstation\"}]"
@@ -34,11 +33,14 @@ terraform -chdir="$GCP_DIR" init -input=false -reconfigure \
   -backend-config="prefix=workspaces/gcp-${ENV_NAME}" \
   -backend-config="impersonate_service_account=${DEPLOYER_SA}"
 
+# Read before the destroy, which removes the output
+NETWORK_NAME="$(ENV="$ENV_NAME" python3 "${ROOT_DIR}/bin/deployment.py" gcp network_name)"
+
 terraform -chdir="$GCP_DIR" plan -destroy -input=false "${TF_VARS[@]}" -out=tfplan-destroy
 if ! terraform -chdir="$GCP_DIR" apply -input=false tfplan-destroy; then
   echo "Cleaning orphaned gke-csm-* firewall rules blocking VPC deletion..."
   for fw in $(gcloud compute firewall-rules list --project "$GCP_PROJECT_ID" \
-    --filter="network~three-service-mesh-${ENV_NAME}-vpc" --format="value(name)"); do
+    --filter="network~${NETWORK_NAME}" --format="value(name)"); do
     gcloud compute firewall-rules delete "$fw" --project "$GCP_PROJECT_ID" --quiet
   done
   terraform -chdir="$GCP_DIR" plan -destroy -input=false "${TF_VARS[@]}" -out=tfplan-destroy
@@ -52,6 +54,7 @@ if [[ "$FULL_MODE" == "--full" ]]; then
   gcloud storage rm --recursive --all-versions "gs://${STATE_BUCKET}" || true
   USER_PROJECT_OVERRIDE=true GOOGLE_BILLING_PROJECT="$GCP_PROJECT_ID" \
     terraform -chdir="$BOOTSTRAP_DIR" plan -destroy -input=false \
+      -var-file="../../config/project.tfvars" \
       -var="billing_account_id=${BILLING_ID}" \
       -var="developer_user_email=${DEV_EMAIL}" \
       -out=tfplan-destroy

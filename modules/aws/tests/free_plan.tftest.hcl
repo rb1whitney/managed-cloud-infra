@@ -27,6 +27,7 @@ mock_provider "tls" {
 }
 
 variables {
+  services                   = ["edge-gateway", "cloud-boot-app", "audit-service"]
   project_name               = "three-service-mesh"
   environment                = "dev"
   enable_ssm_bastion         = false
@@ -192,3 +193,27 @@ run "alerts_email_when_given" {
   }
 }
 
+
+run "names_follow_the_project_name" {
+  command = plan
+  variables {
+    project_name = "acme"
+    environment  = "qa"
+  }
+
+  assert {
+    condition = (
+      output.deployment.cluster_name == "acme-qa" &&
+      output.deployment.secret_prefix == "acme/qa" &&
+      output.deployment.openbao_init_secret == "acme-ops/qa/openbao-init" &&
+      output.deployment.log_group == "/aws/eks/acme-qa/application" &&
+      endswith(output.deployment.registry, "/acme-qa")
+    )
+    error_message = "Scripts and manifests use these names, so they must match the resources."
+  }
+
+  assert {
+    condition     = toset(keys(aws_ecr_repository.services)) == toset(var.services)
+    error_message = "Every service in tfvars needs an image repository."
+  }
+}

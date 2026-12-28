@@ -8,10 +8,15 @@ variable "developer_user_email" {
   type        = string
 }
 
-variable "project_prefix" {
-  description = "Prefix for dev GCP project ID (kept <= 30 chars total)"
+variable "project_name" {
+  description = "Name of the project; from config/project.tfvars"
   type        = string
-  default     = "three-service-mesh-dev"
+}
+
+variable "project_prefix" {
+  description = "Prefix for the GCP project ID, at most 23 characters. Empty: <project_name>-dev"
+  type        = string
+  default     = ""
 }
 
 variable "region" {

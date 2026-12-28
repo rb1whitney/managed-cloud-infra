@@ -26,7 +26,7 @@ KUBECONFIG=~/.kube/gke-dev.yaml bash .agent/skills/skill-gcp-troubleshooting/scr
 | `autogke-default-linux-capabilities` / `autogke-no-write-mode-hostpath` on `istio-cni` | Autopilot Warden blocks OSS `istio-cni` (`NET_ADMIN` + `hostPath`); causes `Init:Error` (`127.0.0.6:15002`) | `references/gke-autopilot-and-istio.md` |
 | `istio-gateway` `ImagePullBackOff` on `docker.io/library/auto:latest` | Gateway pod created before `istiod` mutating webhook ready | `references/gke-autopilot-and-istio.md` |
 | `503` on ASM Gateway or `AuthorizationPolicy` denies traffic | `AuthorizationPolicy` principals still use `cluster.local` instead of `<project>.svc.id.goog` | `references/gke-autopilot-and-istio.md` |
-| `no endpoints available for service "external-secrets-webhook"` | `overlays/gcp` applied before ESO webhook ready | `references/eso-and-container-builds.md` |
+| `no endpoints available for service "external-secrets-webhook"` | application applied before ESO webhook ready | `references/eso-and-container-builds.md` |
 | `Permission 'secretmanager.versions.access' denied` on `ExternalSecret` | Missing Secret Manager secrets or missing `iam.gke.io/gcp-service-account` KSA annotation | `references/eso-and-container-builds.md` |
 | `podman build` `cannot allocate memory` on `COPY .` | Missing `.dockerignore` excluding `**/.terraform` provider binaries | `references/eso-and-container-builds.md` |
 | `404 Cannot find metric` on `google_monitoring_alert_policy` | GCP Logging metric eventual consistency on fresh projects; re-run `plan && apply` | `references/terraform-and-iam-pitfalls.md` |

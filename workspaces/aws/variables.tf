@@ -179,3 +179,46 @@ variable "cross_cloud_gke_issuer" {
   type        = string
   default     = ""
 }
+
+variable "services" {
+  description = "Services to run; on AWS each gets an image repository and a runtime secret"
+  type        = list(string)
+}
+
+variable "image_tag" {
+  description = "Tag of the service images to build and deploy; tags are immutable, so a rebuild needs a new one"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$", var.image_tag)) && var.image_tag != "latest"
+    error_message = "Use a fixed tag such as v0.1.1, not latest."
+  }
+}
+
+variable "app_components" {
+  description = "Folders under gitops-platform/fleet/apps/components to add to the services: size, database, spreading"
+  type        = list(string)
+
+  validation {
+    condition = alltrue([
+      for name in var.app_components : fileexists("${path.root}/../../gitops-platform/fleet/apps/components/${name}/kustomization.yaml")
+    ])
+    error_message = "Each entry must be a folder with a kustomization.yaml under gitops-platform/fleet/apps/components."
+  }
+}
+
+variable "platform_values_files" {
+  description = "Helm values files under gitops-platform, applied in this order on top of values.yaml"
+  type        = list(string)
+
+  validation {
+    condition     = alltrue([for name in var.platform_values_files : fileexists("${path.root}/../../gitops-platform/${name}")])
+    error_message = "Each entry must be a file in gitops-platform."
+  }
+}
+
+variable "gateway_host" {
+  description = "Name in the gateway certificate. Empty: the load balancer name, passed as GATEWAY_HOST to bin/seed_gateway_cert.sh"
+  type        = string
+  default     = ""
+}

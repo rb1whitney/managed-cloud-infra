@@ -1,0 +1,86 @@
+# Everything that differs on AWS. Names that belong to one deployment come from the ConfigMap "deployment",
+# which bin/render_overlay.py fills from tfvars, so none of them is written here.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - cluster-secret-store.yaml
+  - gateway-tls.yaml
+
+patches:
+  - target:
+      kind: ExternalSecret
+      group: external-secrets.io
+    patch: |-
+      - op: replace
+        path: /spec/secretStoreRef/name
+        value: aws-secrets-manager
+  - target:
+      kind: Gateway
+      name: edge-gateway
+    patch: |-
+      - op: add
+        path: /spec/servers/0/tls
+        value:
+          httpsRedirect: true
+      - op: add
+        path: /spec/servers/-
+        value:
+          port:
+            number: 443
+            name: https
+            protocol: HTTPS
+          tls:
+            mode: SIMPLE
+            credentialName: gateway-tls
+            minProtocolVersion: TLSV1_2
+          hosts:
+            - "*"
+
+replacements:
+  # localhost:5000/<service>:local becomes <registry>/<service>:<tag>
+  - source:
+      kind: ConfigMap
+      name: deployment
+      fieldPath: data.registry
+    targets:
+      - select:
+          kind: Deployment
+        fieldPaths:
+          - spec.template.spec.containers.0.image
+        options:
+          delimiter: "/"
+          index: 0
+  - source:
+      kind: ConfigMap
+      name: deployment
+      fieldPath: data.image_tag
+    targets:
+      - select:
+          kind: Deployment
+        fieldPaths:
+          - spec.template.spec.containers.0.image
+        options:
+          delimiter: ":"
+          index: 1
+  # <service> becomes <secret_prefix>/<service>
+  - source:
+      kind: ConfigMap
+      name: deployment
+      fieldPath: data.secret_prefix
+    targets:
+      - select:
+          kind: ExternalSecret
+        fieldPaths:
+          - spec.data.*.remoteRef.key
+        options:
+          delimiter: "/"
+          index: -1
+  - source:
+      kind: ConfigMap
+      name: deployment
+      fieldPath: data.region
+    targets:
+      - select:
+          kind: ClusterSecretStore
+        fieldPaths:
+          - spec.provider.aws.region

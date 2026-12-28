@@ -108,7 +108,7 @@ All three apps default to `enabled: false` in `values.yaml`, `values-gcp.yaml`, 
 | `apps.temporal-fleet` | `false` | `0` | `gitops-platform/fleet/apps/temporal-fleet` | `Namespace/temporal` (PSA labels), 7 `NetworkPolicy` manifests, Spot `factory-orchestrator-worker` Deployment (`TEMPORAL_METRICS_BIND=0.0.0.0:9091`, `readOnlyRootFilesystem: true`, non-root `10001`), and Spot `temporal-omes-smoke` Job (`docker.io/temporalio/omes:v0.5.0`, `ttlSecondsAfterFinished: 600`). Keep `false` when idle. |
 
 > [!WARNING]
-> Before enabling `apps.temporal-fleet.enabled: true`, override the placeholder image (`REPLACE_GCP_PROJECT_ID`) and empty `FACTORY_ARTIFACT_BUCKET` env var in `gitops-platform/fleet/apps/temporal-fleet/worker-deployment.yaml` via Kustomize patch/overlay.
+> Before enabling `apps.temporal-fleet.enabled: true`, pass the output of `bin/render_platform_values.sh gcp` to Helm, which sets the worker image, and set the empty `FACTORY_ARTIFACT_BUCKET` env var in `gitops-platform/fleet/apps/temporal-fleet/worker-deployment.yaml` via Kustomize patch/overlay.
 
 ---
 
@@ -274,7 +274,7 @@ kubectl apply -k gitops-platform/fleet/apps/addons/temporal-monitoring/
 
 # After installing Temporal Helm chart 0.72.0 with Cloud SQL TLS + per-component containerSecurityContext:
 # Create/patch dedicated temporal-web and temporal-admintools KSAs (automountServiceAccountToken: false)
-# Only apply worker-deployment.yaml / omes-stress-job.yaml after replacing REPLACE_GCP_PROJECT_ID and FACTORY_ARTIFACT_BUCKET
+# Only apply worker-deployment.yaml / omes-stress-job.yaml after setting the worker image (localhost:5000/... is the local one) and FACTORY_ARTIFACT_BUCKET
 ```
 
 ### 6.4 Day-2 Verification & Operations

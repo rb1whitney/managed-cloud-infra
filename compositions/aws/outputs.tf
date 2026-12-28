@@ -57,3 +57,8 @@ output "cross_cloud" {
   description = "Facts the other cloud and bin/xcloud_mtls.py need; null while enable_cross_cloud is off"
   value       = module.aws_infra.cross_cloud
 }
+
+output "deployment" {
+  description = "Names the scripts and manifests need"
+  value       = module.aws_infra.deployment
+}

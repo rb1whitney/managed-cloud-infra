@@ -57,3 +57,14 @@ output "cross_cloud" {
   description = "Facts the other cloud and bin/xcloud_mtls.py need; null while enable_cross_cloud is off"
   value       = module.aws_composition.cross_cloud
 }
+
+output "deployment" {
+  description = "The one source of names for scripts and manifests; read it with bin/deployment.py"
+  value = merge(module.aws_composition.deployment, {
+    services              = var.services
+    image_tag             = var.image_tag
+    app_components        = var.app_components
+    platform_values_files = var.platform_values_files
+    gateway_host          = var.gateway_host
+  })
+}

@@ -1,12 +1,15 @@
-gcp_region      = "us-central1"
-env             = "prod"
-project_name    = "nit-fabric-prod"
-project_id      = "nit-fabric-prod-67890"
-billing_account = "012345-6789AB-CDEF01"
-vpc_cidr_gcp    = "10.30.0.0/16"
+# Never deployed. Autopilot picks and scales the nodes, so there are no node settings here.
+gcp_project_id = "your-gcp-project-id"
+gcp_region     = "us-central1"
+environment    = "prod"
+subnet_cidr    = "10.30.0.0/24"
+pod_cidr       = "10.100.0.0/16"
+service_cidr   = "10.101.0.0/16"
 
-gke_min_nodes    = 3
-gke_max_nodes    = 10
-gke_machine_type = "e2-standard-4"
-gke_spot         = false
 enable_private_endpoint = true
+
+# Applications: read by the scripts and manifests through the deployment output
+services              = ["edge-gateway", "cloud-boot-app", "audit-service"]
+image_tag             = "v0.1.0"
+app_components        = ["sizes/large"]
+platform_values_files = ["values-gcp.yaml"]

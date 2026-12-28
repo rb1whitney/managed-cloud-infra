@@ -1,4 +1,5 @@
 locals {
+  project_prefix = var.project_prefix != "" ? var.project_prefix : "${var.project_name}-dev"
   deployer_project_roles = toset(concat([
     "roles/compute.networkAdmin",
     "roles/compute.securityAdmin",
@@ -29,8 +30,8 @@ resource "random_id" "suffix" {
 }
 
 resource "google_project" "dev" {
-  name                = "${var.project_prefix}-${random_id.suffix.hex}"
-  project_id          = "${var.project_prefix}-${random_id.suffix.hex}"
+  name                = "${local.project_prefix}-${random_id.suffix.hex}"
+  project_id          = "${local.project_prefix}-${random_id.suffix.hex}"
   billing_account     = var.billing_account_id
   auto_create_network = false
 }

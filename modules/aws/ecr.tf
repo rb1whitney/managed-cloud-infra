@@ -1,9 +1,5 @@
-locals {
-  service_repositories = toset(["edge-gateway", "cloud-boot-app", "audit-service"])
-}
-
 resource "aws_ecr_repository" "services" {
-  for_each             = local.service_repositories
+  for_each             = toset(var.services)
   name                 = "${var.project_name}-${var.environment}/${each.key}"
   image_tag_mutability = "IMMUTABLE"
   force_delete         = var.environment != "prod"

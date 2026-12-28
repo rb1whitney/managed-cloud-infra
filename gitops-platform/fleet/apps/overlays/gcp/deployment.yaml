@@ -1,0 +1,14 @@
+# Example values, so that this folder builds as it is. bin/render_overlay.py replaces them with the real ones.
+# Never commit real account or project IDs to this public repository.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: deployment
+  annotations:
+    config.kubernetes.io/local-config: "true" # an input only, never sent to the cluster
+data:
+  registry: us-central1-docker.pkg.dev/example-project/example-dev-apps
+  image_tag: v0.0.0
+  secret_prefix: example-dev
+  project_id: example-project
+  trust_domain: example-project.svc.id.goog

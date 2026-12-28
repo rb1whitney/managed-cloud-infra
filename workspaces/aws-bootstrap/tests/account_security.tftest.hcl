@@ -13,6 +13,7 @@ mock_provider "aws" {
 }
 
 variables {
+  project_name            = "three-service-mesh"
   developer_principal_arn = "arn:aws:iam::111122223333:user/dev"
   notification_email      = "alerts@example.com"
 }

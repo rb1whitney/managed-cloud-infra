@@ -30,7 +30,7 @@ def test_karpenter_and_gke_fleet_nap_migrated():
 
 def test_env_tfvars_and_gitops_fleet_migrated():
     for cloud in ("aws", "gcp"):
-        for env in ("dev", "prod"):
+        for env in ("dev", "staging", "prod"):
             tfv = MCI_ROOT / "workspaces" / cloud / "envs" / f"{env}.tfvars"
             assert tfv.is_file(), f"Missing {tfv}"
 
@@ -38,7 +38,7 @@ def test_env_tfvars_and_gitops_fleet_migrated():
         MCI_ROOT / "gitops-platform" / "fleet" / "apps" / "base" / "three-service-mesh" / "kustomization.yaml"
     )
     assert base_kustomization.is_file(), f"Missing {base_kustomization}"
-    for overlay in ("aws", "aws-staging", "gcp", "gcp-staging", "local"):
+    for overlay in ("aws", "gcp", "local"):
         overlay_k = MCI_ROOT / "gitops-platform" / "fleet" / "apps" / "overlays" / overlay / "kustomization.yaml"
         assert overlay_k.is_file(), f"Missing {overlay_k}"
 

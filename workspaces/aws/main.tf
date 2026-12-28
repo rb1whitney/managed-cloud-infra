@@ -1,6 +1,7 @@
 module "aws_composition" {
   source                     = "../../compositions/aws"
   project_name               = var.project_name
+  services                   = var.services
   environment                = var.environment
   vpc_cidr                   = var.vpc_cidr
   subnet_ids                 = var.subnet_ids
