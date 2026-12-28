@@ -1,5 +1,9 @@
 version: '3'
 
+vars:
+  ENV: '{{.ENV | default "dev"}}'
+  VAR_FILES: -var-file=../../config/project.tfvars -var-file=envs/{{.ENV}}.tfvars
+
 tasks:
   init:
     cmds:
@@ -8,13 +12,13 @@ tasks:
   
   plan:
     cmds:
-      - terraform -chdir=workspaces/aws plan
-      - terraform -chdir=workspaces/gcp plan
+      - terraform -chdir=workspaces/aws plan {{.VAR_FILES}}
+      - terraform -chdir=workspaces/gcp plan {{.VAR_FILES}}
   
   apply:
     cmds:
-      - terraform -chdir=workspaces/aws apply
-      - terraform -chdir=workspaces/gcp apply
+      - terraform -chdir=workspaces/aws apply {{.VAR_FILES}}
+      - terraform -chdir=workspaces/gcp apply {{.VAR_FILES}}
 
   bootstrap:
     desc: Bootstrap GitOps foundation using Terraform outputs

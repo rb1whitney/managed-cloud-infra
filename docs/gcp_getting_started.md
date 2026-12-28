@@ -67,7 +67,7 @@ cd projects/managed-cloud-infra
 
 ```bash
 terraform -chdir=workspaces/gcp-bootstrap init
-terraform -chdir=workspaces/gcp-bootstrap plan \
+terraform -chdir=workspaces/gcp-bootstrap plan -var-file=../../config/project.tfvars \
   -var="billing_account_id=<BILLING_ACCOUNT_ID>" \
   -var="developer_user_email=<DEVELOPER_USER_EMAIL>" \
   -out=tfplan
@@ -89,10 +89,10 @@ export DEPLOYER_SA=$(terraform -chdir=workspaces/gcp-bootstrap output -raw deplo
 ## 6. Step 2: Deploy Platform Infrastructure (`workspaces/gcp`)
 **Codified Scripts (Recommended — `dev` or HA `staging`):**
 ```bash
-# 2a. Provision VPC, GKE Autopilot, Cloud Service Mesh, KMS, Artifact Registry & push :v0.1.0 images
+# 2a. Provision VPC, GKE Autopilot, Cloud Service Mesh, KMS, Artifact Registry & push the service images
 ./.agent/skills/skill-gcp-troubleshooting/scripts/deploy_gcp_infra.sh staging   # or: dev
 
-# 2b. Isolate kubeconfig, seed Secret Manager, install ArgoCD, wait for asm-managed, bind ESO WI & apply overlay
+# 2b. Isolate kubeconfig, seed Secret Manager, install ArgoCD, wait for asm-managed, bind ESO WI & apply the application
 ./.agent/skills/skill-gcp-troubleshooting/scripts/bootstrap_gcp_mesh.sh staging  # or: dev
 ```
 
@@ -111,7 +111,7 @@ Capture your workstation public IP for GKE Master Authorized Networks, then plan
 ```bash
 export MY_IP="$(curl -s https://ifconfig.me)/32"
 terraform -chdir=workspaces/gcp plan \
-  -var-file=envs/dev.tfvars \
+  -var-file=../../config/project.tfvars -var-file=envs/dev.tfvars \
   -var="gcp_project_id=${GCP_PROJECT_ID}" \
   -var="impersonate_service_account=${DEPLOYER_SA}" \
   -var="master_authorized_cidrs=[{cidr_block=\"${MY_IP}\",display_name=\"workstation\"}]" \
@@ -119,43 +119,44 @@ terraform -chdir=workspaces/gcp plan \
 terraform -chdir=workspaces/gcp apply tfplan
 ```
 
-Build and push `:v0.1.0` images to Artifact Registry, render the GCP overlay, seed Secret Manager, and bootstrap ArgoCD + `gitops-platform`:
+Names are set in `config/project.tfvars` and `workspaces/gcp/envs/<env>.tfvars` and nowhere else. Read them back, push the images, seed Secret Manager, and bootstrap ArgoCD + `gitops-platform` (see [configuration](configuration.md)):
 ```bash
-export AR_URL=$(terraform -chdir=workspaces/gcp output -raw artifact_registry_url)
-gcloud auth print-access-token | podman login -u oauth2accesstoken --password-stdin us-central1-docker.pkg.dev
+names=$(python3 bin/deployment.py gcp) && eval "${names}"     # CLUSTER_NAME, REGION, REGISTRY, SERVICES and the rest
+gcloud auth print-access-token | podman login -u oauth2accesstoken --password-stdin "${REGISTRY%%/*}"
 
 # Ensure .dockerignore excludes **/.terraform in ../cloud-boot-app to avoid build-context OOM
-podman build -t "${AR_URL}/edge-gateway:v0.1.0" apps/edge-gateway && podman push "${AR_URL}/edge-gateway:v0.1.0"
-podman build -t "${AR_URL}/audit-service:v0.1.0" apps/audit-service && podman push "${AR_URL}/audit-service:v0.1.0"
-podman build -t "${AR_URL}/cloud-boot-app:v0.1.0" ../cloud-boot-app && podman push "${AR_URL}/cloud-boot-app:v0.1.0"
-
-export GKE_CLUSTER_ENDPOINT="https://$(terraform -chdir=workspaces/gcp output -raw cluster_endpoint)"
-./bin/render_cloud_overlays.sh
+for svc in $(python3 bin/deployment.py gcp services); do
+  context="apps/${svc}"; [ -d "${context}" ] || context="../${svc}"
+  podman build -t "${REGISTRY}/${svc}:${IMAGE_TAG}" "${context}" && podman push "${REGISTRY}/${svc}:${IMAGE_TAG}"
+done
 
 # Seed GCP Secret Manager values before ESO syncs Wave -1 (rules: config/secrets.json)
-python3 bin/generate_secrets.py gcp --project "${GCP_PROJECT_ID}" \
-  --only edge-gateway --only cloud-boot-app --only audit-service
+python3 bin/generate_secrets.py gcp --only edge-gateway --only cloud-boot-app --only audit-service
 # Self-signed gateway certificate, valid for 30 days: run this again to renew it
-ENV=dev ./bin/seed_gateway_cert.sh gcp
+./bin/seed_gateway_cert.sh gcp
 
 # Install gke-gcloud-auth-plugin and isolate KUBECONFIG from on-prem /etc/rancher/k3s/k3s.yaml
 gcloud components install gke-gcloud-auth-plugin --quiet
 export KUBECONFIG="${HOME}/.kube/gke-dev.yaml"
-gcloud container clusters get-credentials three-service-mesh-dev-gke \
-  --region us-central1 --project "${GCP_PROJECT_ID}"
+gcloud container clusters get-credentials "${CLUSTER_NAME}" \
+  --region "${REGION}" --project "${PROJECT_ID}"
 
 # Install ArgoCD + root gitops-platform Applications (Cloud Service Mesh values-gcp.yaml disables self-hosted Istio control plane)
 helm repo add argo https://argoproj.github.io/argo-helm && helm repo update
 helm upgrade --install argocd argo/argo-cd -n argocd --create-namespace --set server.service.type=ClusterIP --wait
-helm template gitops-platform ./gitops-platform -f ./gitops-platform/values.yaml -f ./gitops-platform/values-gcp.yaml | kubectl apply -f -
+./bin/render_platform_values.sh gcp > "${HOME}/.kube/mci-gcp-${ENVIRONMENT}-values.yaml"
+values=(-f gitops-platform/values.yaml)
+for file in $(python3 bin/deployment.py gcp platform_values_files); do values+=(-f "gitops-platform/${file}"); done
+helm template gitops-platform ./gitops-platform "${values[@]}" \
+  -f "${HOME}/.kube/mci-gcp-${ENVIRONMENT}-values.yaml" | kubectl apply -f -
 
-# Wait for Cloud Service Mesh (asm-managed) & external-secrets-webhook, bind ESO Workload Identity, then apply overlays/gcp
+# Wait for Cloud Service Mesh (asm-managed) & external-secrets-webhook, bind ESO Workload Identity, then apply the application
 gcloud container fleet mesh describe --project "${GCP_PROJECT_ID}"  # wait until controlPlaneManagement & dataPlaneManagement = ACTIVE
 kubectl rollout status deployment/external-secrets-webhook -n external-secrets --timeout=180s
 kubectl annotate sa external-secrets -n external-secrets \
-  iam.gke.io/gcp-service-account="$(terraform -chdir=workspaces/gcp output -raw external_secrets_wi_email)" --overwrite
+  iam.gke.io/gcp-service-account="${EXTERNAL_SECRETS_EMAIL}" --overwrite
 kubectl rollout restart deployment/external-secrets -n external-secrets
-kubectl apply -k gitops-platform/fleet/apps/overlays/gcp
+bin/render_overlay.py gcp | kubectl apply -f -
 ```
 </details>
 
@@ -187,7 +188,7 @@ Expected `verify_deployment.py gcp` coverage (`22/22 PASS`):
 > [!NOTE]
 > **Unverified without a live GKE Autopilot cluster**: Cloud Service Mesh (`asm-managed`) sidecar injection into probe pods, whether the managed sidecar reaches its control plane through the namespace default-deny egress policy, Autopilot/Binary Authorization admission of the probe pod, and real mTLS reset / `403` responses.
 
-View Golden Signals, ESO errors, and Autopilot CPU/memory sizing in the GCP Console under **Monitoring -> Dashboards -> `three-service-mesh-dev Mesh & Autopilot Overview`**.
+View Golden Signals, ESO errors, and Autopilot CPU/memory sizing in the GCP Console under **Monitoring -> Dashboards -> `<project_name>-<environment> Mesh & Autopilot Overview`**.
 
 ## 8. Step 4: Clean Up & Idle Teardown
 **Codified Script (Recommended — handles LB/STS/PVC cleanup, `gke-csm-*` firewalls, and optional `--full` bucket/project purge):**
@@ -204,7 +205,7 @@ BILLING_ACCOUNT_ID=<BILLING_ACCOUNT_ID> DEVELOPER_USER_EMAIL=<DEVELOPER_USER_EMA
 ```bash
 ./bin/pre_destroy_gcp.sh   # Deletes ArgoCD apps, LoadBalancer Services, openbao STS & PVCs
 terraform -chdir=workspaces/gcp destroy \
-  -var-file=envs/dev.tfvars \
+  -var-file=../../config/project.tfvars -var-file=envs/dev.tfvars \
   -var="gcp_project_id=${GCP_PROJECT_ID}" \
   -var="impersonate_service_account=${DEPLOYER_SA}"
 ```

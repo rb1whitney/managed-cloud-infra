@@ -1,5 +1,5 @@
 # EKS override on top of values.yaml. Cluster-specific inputs (VPC, role ARNs, source CIDR)
-# come from bin/render_aws_values.sh and are never committed.
+# come from bin/render_platform_values.sh and are never committed.
 apps:
   istio-cni:
     valuesObject:
@@ -81,7 +81,7 @@ apps:
           mountPath: /var/lib/docker/containers
           readOnly: true
   # Parity with GCP dev: every other addon in values.yaml stays enabled.
-  # Region, KMS key and role ARN for OpenBao come from bin/render_aws_values.sh.
+  # Region, KMS key and role ARN for OpenBao come from bin/render_platform_values.sh.
   openbao:
     valuesObject:
       server:

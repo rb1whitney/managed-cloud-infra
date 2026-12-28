@@ -88,16 +88,3 @@ resource "google_storage_bucket_iam_member" "cross_cloud" {
     expression = "resource.name == 'projects/_/buckets/${google_storage_bucket.cross_cloud[0].name}/objects/marker'"
   }
 }
-
-output "cross_cloud" {
-  description = "What the AWS side and the cross-cloud test need to know about this project"
-  value = var.enable_cross_cloud ? {
-    project_id  = var.project_id
-    oidc_issuer = "https://container.googleapis.com/v1/projects/${var.project_id}/locations/${var.region}/clusters/${google_container_cluster.autopilot_cluster.name}"
-    egress_ips  = local.create_vpc ? google_compute_address.cross_cloud_nat[*].address : var.cross_cloud_egress_ips
-    provider    = google_iam_workload_identity_pool_provider.cross_cloud[0].name
-    bucket      = google_storage_bucket.cross_cloud[0].name
-    # Exists in this project but is not granted: reading it must fail
-    forbidden_secret = "${var.project_name}-${var.environment}-edge-gateway"
-  } : null
-}

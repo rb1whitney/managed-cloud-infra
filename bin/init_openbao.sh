@@ -3,8 +3,10 @@ set -euo pipefail
 
 # Initialises OpenBao once. Recovery keys and root token go straight to Secrets Manager and are
 # never printed. Unsealing afterwards is automatic through the KMS seal.
-: "${ENV:?}" "${AWS_REGION:?}"
-secret_id="three-service-mesh-ops/${ENV}/openbao-init"
+# Names come from tfvars through the Terraform output "deployment"
+names="$(python3 "$(dirname "${BASH_SOURCE[0]}")/deployment.py" aws)"
+eval "${names}"
+secret_id="${OPENBAO_INIT_SECRET}"
 
 status="$(kubectl exec -n openbao openbao-0 -- bao status -format=json 2>/dev/null || true)"
 if grep -q '"initialized": true' <<<"${status}"; then
@@ -13,7 +15,7 @@ if grep -q '"initialized": true' <<<"${status}"; then
 fi
 
 store() {
-  aws secretsmanager put-secret-value --region "${AWS_REGION}" --secret-id "${secret_id}" \
+  aws secretsmanager put-secret-value --region "${REGION}" --secret-id "${secret_id}" \
     --secret-string file:///dev/stdin --query Name --output text
 }
 

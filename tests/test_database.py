@@ -44,7 +44,7 @@ class TestDatabase(unittest.TestCase):
         }])
 
     def test_overlays_without_the_database_are_unchanged(self):
-        for overlay in ("aws-staging", "gcp", "gcp-staging"):
+        for overlay in ("gcp",):
             self.assertFalse([d for d in kustomize(overlay) if d["kind"] == "StatefulSet"], overlay)
 
     def test_teardown_removes_the_database_before_its_volume(self):

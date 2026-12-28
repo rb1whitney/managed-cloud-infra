@@ -28,7 +28,3 @@ resource "google_artifact_registry_repository" "apps" {
     }
   }
 }
-
-output "artifact_registry_url" {
-  value = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.apps.repository_id}"
-}

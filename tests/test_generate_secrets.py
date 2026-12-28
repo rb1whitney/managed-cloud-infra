@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "bin"))
+import deployments  # noqa: E402
 import generate_secrets as gs  # noqa: E402
 
 CONFIG = ROOT / "config/secrets.json"
@@ -158,7 +159,7 @@ def populated(env="dev"):
     """Every secret already stored, with all the keys the config asks for."""
     out = {}
     for name, spec in gs.load_config(CONFIG)["secrets"].items():
-        stored = name if "kubernetes" in spec else f"three-service-mesh/{env}/{name}"
+        stored = name if "kubernetes" in spec else f"acme/{env}/{name}"
         out[stored] = {key: f"old-{key}" for key in [*spec.get("static", {}), *spec["keys"]]}
     return out
 
@@ -175,7 +176,7 @@ class TestStores(unittest.TestCase):
 
     def test_values_travel_on_stdin_only_and_are_never_printed(self):
         runner = FakeRunner()
-        output = self.apply(runner, target="aws", env="dev")
+        output = self.apply(runner, target="aws", names=deployments.aws())
         written = runner.writes()
         self.assertEqual(len(written), 4)  # three app secrets and the Grafana login
         for cmd, stdin in written:
@@ -189,16 +190,16 @@ class TestStores(unittest.TestCase):
 
     def test_complete_secret_is_left_alone(self):
         runner = FakeRunner(existing=populated())
-        output = self.apply(runner, target="aws", env="dev")
+        output = self.apply(runner, target="aws", names=deployments.aws())
         self.assertEqual(runner.writes(), [])
         self.assertNotIn("old-", output)
 
     def test_only_missing_keys_are_added(self):
         existing = populated()
-        name = "three-service-mesh/dev/cloud-boot-app"
+        name = "acme/dev/cloud-boot-app"
         del existing[name]["SPRING_SECURITY_USER_PASSWORD"]
         runner = FakeRunner(existing=existing)
-        output = self.apply(runner, target="aws", env="dev")
+        output = self.apply(runner, target="aws", names=deployments.aws())
         (cmd, stdin), = runner.writes()
         self.assertIn(name, cmd)
         written = json.loads(stdin)
@@ -209,27 +210,27 @@ class TestStores(unittest.TestCase):
 
     def test_rotate_overwrites_only_the_named_secret(self):
         runner = FakeRunner(existing=populated())
-        self.apply(runner, target="aws", env="dev", rotate=["audit-service"])
+        self.apply(runner, target="aws", names=deployments.aws(), rotate=["audit-service"])
         (cmd, stdin), = runner.writes()
-        self.assertIn("three-service-mesh/dev/audit-service", cmd)
+        self.assertIn("acme/dev/audit-service", cmd)
         self.assertNotEqual(json.loads(stdin)["AUDIT_SIGNING_KEY"], "old-AUDIT_SIGNING_KEY")
 
     def test_failed_lookup_stops_before_writing(self):
         runner = FakeRunner(fail="AccessDeniedException")
         with self.assertRaises(gs.StoreError):
-            self.apply(runner, target="aws", env="dev")
+            self.apply(runner, target="aws", names=deployments.aws())
         self.assertEqual(runner.writes(), [])
 
     def test_dry_run_runs_no_command(self):
         runner = FakeRunner()
-        output = self.apply(runner, target="aws", env="dev", dry_run=True)
+        output = self.apply(runner, target="aws", names=deployments.aws(), dry_run=True)
         self.assertEqual(runner.calls, [])
         self.assertIn("DATABASE_PASSWORD", output)
         self.assertIn("bits", output)
 
     def test_unknown_names_are_rejected(self):
         with self.assertRaises(gs.ConfigError):
-            self.apply(FakeRunner(), target="aws", env="dev", only=["nope"])
+            self.apply(FakeRunner(), target="aws", names=deployments.aws(), only=["nope"])
 
 
 class TestWiring(unittest.TestCase):
@@ -247,7 +248,7 @@ class TestWiring(unittest.TestCase):
 
     def test_every_overlay_reads_each_synced_secret_from_one_place(self):
         from test_aws_gitops import kustomize
-        for overlay in ("local", "aws", "aws-staging", "gcp", "gcp-staging"):
+        for overlay in ("local", "aws", "gcp"):
             synced = {d["metadata"]["name"]: d["spec"]["data"] for d in kustomize(overlay) if d["kind"] == "ExternalSecret"}
             keys = {item["secretKey"] for item in synced["cloud-boot-app-secrets"]}
             self.assertIn("SPRING_SECURITY_USER_PASSWORD", keys, overlay)

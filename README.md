@@ -67,14 +67,10 @@ kubectl label secret managed-cloud-infra-repo -n argocd argocd.argoproj.io/secre
 
 ### 2. AWS (`EKS` Private + SSM Bastion)
 ```bash
+# Set the project name in config/project.tfvars and the rest in workspaces/aws/envs/dev.tfvars (docs/configuration.md)
 terraform -chdir=workspaces/aws init
-terraform -chdir=workspaces/aws plan -var-file=envs/dev.tfvars -out=tfplan
+terraform -chdir=workspaces/aws plan -var-file=../../config/project.tfvars -var-file=envs/dev.tfvars -out=tfplan
 terraform -chdir=workspaces/aws apply tfplan
-
-# Render ECR account ID & EKS endpoint into GitOps overlays
-export AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-export EKS_CLUSTER_ENDPOINT=$(terraform -chdir=workspaces/aws output -raw cluster_endpoint)
-./bin/render_cloud_overlays.sh
 
 # Connect to private EKS cluster via SSM Bastion (no SSH port 22)
 aws ssm start-session --target $(terraform -chdir=workspaces/aws output -raw ssm_bastion_instance_id)
@@ -88,7 +84,7 @@ python3 bin/verify_deployment.py aws
 # Step A: One-time project, billing budget, GCS state bucket, and terraform-deployer SA
 gcloud auth login && gcloud auth application-default login
 terraform -chdir=workspaces/gcp-bootstrap init
-terraform -chdir=workspaces/gcp-bootstrap apply \
+terraform -chdir=workspaces/gcp-bootstrap apply -var-file=../../config/project.tfvars \
   -var="billing_account_id=<BILLING_ID>" \
   -var="developer_user_email=<YOUR_EMAIL>"
 
@@ -97,12 +93,11 @@ terraform -chdir=workspaces/gcp init \
   -backend-config="bucket=$(terraform -chdir=workspaces/gcp-bootstrap output -raw state_bucket_name)" \
   -backend-config="prefix=platform/dev" \
   -backend-config="impersonate_service_account=$(terraform -chdir=workspaces/gcp-bootstrap output -raw deployer_service_account_email)"
-terraform -chdir=workspaces/gcp plan -var-file=envs/dev.tfvars -out=tfplan
+terraform -chdir=workspaces/gcp plan -var-file=../../config/project.tfvars -var-file=envs/dev.tfvars -out=tfplan
 terraform -chdir=workspaces/gcp apply tfplan
 
-export GCP_PROJECT_ID=$(grep gcp_project_id workspaces/gcp/envs/dev.tfvars | cut -d'"' -f2)
-export GKE_CLUSTER_ENDPOINT="https://$(terraform -chdir=workspaces/gcp output -raw cluster_endpoint)"
-./bin/render_cloud_overlays.sh
+# Deploy the application with the names Terraform reports
+bin/render_overlay.py gcp | kubectl apply -f -
 
 # Verify post-deployment
 python3 bin/verify_deployment.py gcp
@@ -148,7 +143,7 @@ This is a learning platform built on a GCP Free Trial and an AWS Free plan, not 
 - **PostgreSQL in dev is a single pod** with no backups or failover.
 
 **Portability**
-- **Rendered values are placeholders.** `AWS_ACCOUNT_ID`, `GCP_PROJECT_ID` and the cluster endpoints are filled in at deploy time by `bin/render_cloud_overlays.sh`; never commit the rendered files (`tests/test_public_release_hygiene.py` enforces this). Feeding them straight from Terraform outputs is not done yet.
+- **Names come from tfvars.** Scripts and manifests read the Terraform output `deployment` ([configuration](docs/configuration.md)). The overlays in Git hold example values, so ArgoCD needs a repository of your own with the output of `bin/render_overlay.py`.
 - **Mesh policy is per cloud.** GCP's managed mesh uses the `PROJECT_ID.svc.id.goog` trust domain, so `AuthorizationPolicy` principals differ from the `cluster.local` used locally and on AWS.
 
 ## License

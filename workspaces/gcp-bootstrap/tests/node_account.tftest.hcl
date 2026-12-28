@@ -15,6 +15,7 @@ mock_provider "random" {
 }
 
 variables {
+  project_name         = "three-service-mesh"
   billing_account_id   = "000000-000000-000000"
   developer_user_email = "dev@example.com"
 }

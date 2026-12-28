@@ -409,6 +409,7 @@ def run_verification(
     http_fn: Callable[..., tuple[int, str]] = default_http,
     secret_store: str | None = None,
     api_key: str | None = None,
+    argocd_app: str | None = None,
 ) -> list[CheckResult]:
     if env not in STORE_BY_ENV:
         raise VerificationError(f"Unsupported env '{env}'; expected one of {list(STORE_BY_ENV)}")
@@ -489,7 +490,7 @@ def run_verification(
     except VerificationError:
         has_argocd = False
     if has_argocd:
-        app_name = f"three-service-mesh-{env}"
+        app_name = argocd_app or f"three-service-mesh-{env}"
         try:
             app_obj = json.loads(kubectl_fn(["get", "application", app_name, "-n", "argocd", "-o", "json"]))
             sync_status = app_obj.get("status", {}).get("sync", {}).get("status")
@@ -585,6 +586,7 @@ def main() -> int:
     parser.add_argument("--gateway-url", default=None)
     parser.add_argument("--secret-store", default=None)
     parser.add_argument("--api-key", default=None)
+    parser.add_argument("--argocd-app", default=None, help="ArgoCD application (default: three-service-mesh-<env>)")
     args = parser.parse_args()
 
     try:
@@ -594,6 +596,7 @@ def main() -> int:
             gateway_url=args.gateway_url,
             secret_store=args.secret_store,
             api_key=args.api_key,
+            argocd_app=args.argocd_app,
         )
     except VerificationError as exc:
         print(f"[FAIL] {exc}", file=sys.stderr)

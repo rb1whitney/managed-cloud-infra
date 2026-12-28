@@ -3,7 +3,12 @@ set -euo pipefail
 
 # Removes controller-created AWS resources (NLB, security groups, EBS volumes) while the
 # controllers are still running, so `terraform destroy` can delete the VPC.
-: "${CLUSTER_NAME:?}" "${VPC_ID:?}" "${AWS_REGION:?}"
+# A state left on another environment would otherwise choose what is deleted
+export ENV="${ENV:?set ENV to the environment to tear down, such as dev}"
+# Names come from tfvars through the Terraform output "deployment"
+names="$(python3 "$(dirname "${BASH_SOURCE[0]}")/deployment.py" aws)"
+eval "${names}"
+: "${CLUSTER_NAME:?}" "${VPC_ID:?}" "${REGION:?}"
 
 context="$(kubectl config current-context)"
 if [[ "${context}" != *"/${CLUSTER_NAME}" && "${context}" != "${CLUSTER_NAME}" ]]; then
@@ -23,7 +28,7 @@ done
 
 remaining=1
 for _ in $(seq 1 40); do
-  remaining="$(aws elbv2 describe-load-balancers --region "${AWS_REGION}" \
+  remaining="$(aws elbv2 describe-load-balancers --region "${REGION}" \
     --query "length(LoadBalancers[?VpcId=='${VPC_ID}'])" --output text)"
   [[ "${remaining}" == "0" ]] && break
   sleep 15
@@ -34,11 +39,11 @@ if [[ "${remaining}" != "0" ]]; then
 fi
 
 # Security groups the controller created are not in Terraform state; ENIs can hold them briefly
-for sg in $(aws ec2 describe-security-groups --region "${AWS_REGION}" \
+for sg in $(aws ec2 describe-security-groups --region "${REGION}" \
   --filters "Name=vpc-id,Values=${VPC_ID}" "Name=tag:elbv2.k8s.aws/cluster,Values=${CLUSTER_NAME}" \
   --query 'SecurityGroups[].GroupId' --output text); do
   for attempt in $(seq 1 12); do
-    aws ec2 delete-security-group --region "${AWS_REGION}" --group-id "${sg}" && break
+    aws ec2 delete-security-group --region "${REGION}" --group-id "${sg}" && break
     if [[ "${attempt}" == "12" ]]; then
       echo "Could not delete ${sg}." >&2
       exit 1

@@ -24,8 +24,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import deployment
+
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config/secrets.json"
-PROJECT = "three-service-mesh"
 CLASSES = {
     "lower": string.ascii_lowercase,
     "upper": string.ascii_uppercase,
@@ -198,37 +199,35 @@ def checked(runner, cmd, stdin=None):
 class Aws:
     """Secrets Manager. Terraform creates the empty secrets; this adds their values."""
 
-    def __init__(self, runner, env, **_):
-        self.runner, self.env = runner, env
+    def __init__(self, runner, names, **_):
+        self.runner, self.prefix, self.region = runner, names["store_prefix"], names["region"]
 
     def name(self, secret):
-        return f"{PROJECT}/{self.env}/{secret}"
+        return f"{self.prefix}/{secret}"
+
+    def call(self, verb, secret, *args, stdin=None):
+        return checked(self.runner, ["aws", "secretsmanager", verb, "--region", self.region,
+                                     "--secret-id", self.name(secret), *args], stdin)
 
     def read(self, secret):
-        out = checked(self.runner, ["aws", "secretsmanager", "list-secret-version-ids",
-                                    "--secret-id", self.name(secret), "--output", "json"])
+        out = self.call("list-secret-version-ids", secret, "--output", "json")
         if not any("AWSCURRENT" in v.get("VersionStages", []) for v in json.loads(out).get("Versions", [])):
             return None
-        return parsed(secret, checked(self.runner, [
-            "aws", "secretsmanager", "get-secret-value", "--secret-id", self.name(secret),
-            "--query", "SecretString", "--output", "text"]))
+        return parsed(secret, self.call("get-secret-value", secret, "--query", "SecretString", "--output", "text"))
 
     def write(self, secret, values, exists):
-        checked(self.runner, ["aws", "secretsmanager", "put-secret-value", "--secret-id", self.name(secret),
-                              "--secret-string", "file:///dev/stdin", "--query", "Name", "--output", "text"],
-                json.dumps(values))
+        self.call("put-secret-value", secret, "--secret-string", "file:///dev/stdin", "--query", "Name",
+                  "--output", "text", stdin=json.dumps(values))
 
 
 class Gcp:
     """Secret Manager. The prefix is what modules/gcp/workload_roles.tf lets External Secrets read."""
 
-    def __init__(self, runner, env, project, **_):
-        if not project:
-            raise ConfigError("--project is required for gcp")
-        self.runner, self.env, self.project, self.known = runner, env, project, set()
+    def __init__(self, runner, names, **_):
+        self.runner, self.prefix, self.project, self.known = runner, names["store_prefix"], names["project_id"], set()
 
     def name(self, secret):
-        return f"{PROJECT}-{self.env}-{secret}"
+        return f"{self.prefix}-{secret}"
 
     def read(self, secret):
         name = self.name(secret)
@@ -299,13 +298,13 @@ class Kubernetes:
 STORES = {"aws": Aws, "gcp": Gcp, "local": OpenBao}
 
 
-def apply(config, target, env="dev", project=None, only=None, rotate=None, dry_run=False,
-          bao_token="root-dev-token", runner=run):
+def apply(config, target, names=None, only=None, rotate=None, dry_run=False, bao_token="root-dev-token", runner=run):
+    """names is the deployment output of the cloud workspace; local needs none."""
     known = config["secrets"]
     unknown = {*(only or []), *(rotate or [])} - set(known)
     if unknown:
         raise ConfigError(f"unknown secret: {', '.join(sorted(unknown))}")
-    store = STORES[target](runner, env=env, project=project, bao_token=bao_token)
+    store = None if dry_run else STORES[target](runner, names=names, bao_token=bao_token)
 
     plan = []
     for secret, spec in known.items():
@@ -349,8 +348,6 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("target", nargs="?", choices=sorted(STORES), help="where the application secrets are stored")
     parser.add_argument("--sample", metavar="RULE", help="print a throwaway example of a rule; stores nothing")
-    parser.add_argument("--env", default="dev", help="environment in the AWS or GCP secret name (default: dev)")
-    parser.add_argument("--project", help="GCP project ID")
     parser.add_argument("--only", action="append", metavar="SECRET", help="limit to this secret (repeatable)")
     parser.add_argument("--rotate", action="append", metavar="SECRET", help="replace this secret's value (repeatable)")
     parser.add_argument("--dry-run", action="store_true", help="show what would be generated; contact nothing")
@@ -364,9 +361,10 @@ def main(argv=None):
             print(generate(rule))
             print(f"example only, not stored: {entropy_bits(rule):.0f} bits", file=sys.stderr)
             return 0
-        apply(load_config(args.config), args.target, env=args.env, project=args.project,
-              only=args.only, rotate=args.rotate, dry_run=args.dry_run)
-    except (ConfigError, StoreError) as error:
+        config = load_config(args.config)
+        names = deployment.load(args.target) if args.target in deployment.CLOUDS and not args.dry_run else None
+        apply(config, args.target, names=names, only=args.only, rotate=args.rotate, dry_run=args.dry_run)
+    except (ConfigError, StoreError, deployment.DeploymentError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0

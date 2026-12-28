@@ -1,3 +1,6 @@
+# Deploys to every cluster registered in ArgoCD with the label three-service-mesh/enabled=true. The annotations
+# three-service-mesh/repo-url and three-service-mesh/path on that cluster say what to deploy: a repository you own
+# that holds the output of bin/render_overlay.py. The overlays in this public repository only have example values.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -5,23 +8,21 @@ metadata:
   namespace: argocd
 spec:
   generators:
-    - list:
-        elements:
-          - env: aws
-            cluster: https://EKS_CLUSTER_ENDPOINT
-          - env: gcp
-            cluster: https://GKE_CLUSTER_ENDPOINT
+    - clusters:
+        selector:
+          matchLabels:
+            three-service-mesh/enabled: "true"
   template:
     metadata:
-      name: "three-service-mesh-{{env}}"
+      name: "three-service-mesh-{{name}}"
     spec:
       project: default
       source:
-        repoURL: https://github.com/rb1whitney/managed-cloud-infra.git
+        repoURL: "{{metadata.annotations.three-service-mesh/repo-url}}"
         targetRevision: HEAD
-        path: "gitops-platform/fleet/apps/overlays/{{env}}"
+        path: "{{metadata.annotations.three-service-mesh/path}}"
       destination:
-        server: "{{cluster}}"
+        server: "{{server}}"
         namespace: cloud-boot-app
       syncPolicy:
         automated:

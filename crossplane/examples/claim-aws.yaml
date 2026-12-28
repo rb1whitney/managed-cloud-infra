@@ -8,6 +8,8 @@ spec:
     environment: aws
     size: medium
     namespace: cloud-boot-app
+    repoURL: https://github.com/example/deployments.git
+    path: aws
   compositionSelector:
     matchLabels:
       provider: aws

@@ -32,9 +32,9 @@ spec:
                     spec:
                       project: default
                       source:
-                        repoURL: https://github.com/rb1whitney/managed-cloud-infra.git
+                        repoURL: "" # spec.parameters.repoURL
                         targetRevision: HEAD
-                        path: gitops-platform/fleet/apps/overlays/gcp
+                        path: "" # spec.parameters.path
                       destination:
                         server: https://kubernetes.default.svc
                         namespace: cloud-boot-app
@@ -48,6 +48,13 @@ spec:
               - type: FromCompositeFieldPath
                 fromFieldPath: spec.parameters.repoURL
                 toFieldPath: spec.forProvider.manifest.spec.source.repoURL
+                policy:
+                  fromFieldPath: Required
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.path
+                toFieldPath: spec.forProvider.manifest.spec.source.path
+                policy:
+                  fromFieldPath: Required
               - type: FromCompositeFieldPath
                 fromFieldPath: spec.parameters.namespace
                 toFieldPath: spec.forProvider.manifest.spec.destination.namespace

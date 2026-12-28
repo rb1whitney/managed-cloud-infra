@@ -1,27 +1,33 @@
 variable "project_name" {
-  type = string
+  description = "Name of the project, used as a prefix for resource names"
+  type        = string
 }
 
 variable "environment" {
-  type = string
+  description = "Environment name (dev, staging, prod)"
+  type        = string
 }
 
 variable "region" {
-  type = string
+  description = "GCP region"
+  type        = string
 }
 
 variable "project_id" {
-  type = string
+  description = "GCP project ID"
+  type        = string
 }
 
 variable "network_id" {
-  type    = string
-  default = ""
+  description = "Existing network for GKE; empty creates one"
+  type        = string
+  default     = ""
 }
 
 variable "subnetwork_id" {
-  type    = string
-  default = ""
+  description = "Existing subnetwork for GKE, used together with network_id"
+  type        = string
+  default     = ""
 }
 
 variable "kms_key_id" {
@@ -31,23 +37,27 @@ variable "kms_key_id" {
 }
 
 variable "subnet_cidr" {
-  type    = string
-  default = "10.20.0.0/24"
+  description = "CIDR block for the GCP subnet"
+  type        = string
+  default     = "10.20.0.0/24"
 }
 
 variable "pod_cidr" {
-  type    = string
-  default = "10.100.0.0/16"
+  description = "CIDR block for GKE pods"
+  type        = string
+  default     = "10.100.0.0/16"
 }
 
 variable "service_cidr" {
-  type    = string
-  default = "10.101.0.0/16"
+  description = "CIDR block for GKE services"
+  type        = string
+  default     = "10.101.0.0/16"
 }
 
 variable "deletion_protection" {
-  type    = bool
-  default = true
+  description = "Refuse to destroy the GKE cluster while this is true"
+  type        = bool
+  default     = true
 }
 
 variable "enable_private_endpoint" {
@@ -81,7 +91,7 @@ variable "enable_temporal_artifacts_bucket" {
 }
 
 variable "enable_temporal_binauthz_allowlist" {
-  description = "Required for testing AI Temporal workloads when Binary Authorization blocks temporalio/* images"
+  description = "Outbound HTTPS for Temporal workloads. Their images are allowed by allow_temporal_images in workspaces/gcp-bootstrap"
   type        = bool
   default     = false
 }
@@ -119,27 +129,4 @@ variable "reserve_nat_ip" {
   description = "Give outbound traffic one fixed address; changing this drops open outbound connections"
   type        = bool
   default     = false
-}
-
-variable "enable_binauthz_enforcement" {
-  description = "Block every container image that is not on the allowlist in modules/gcp/binauthz.tf"
-  type        = bool
-  default     = false
-}
-
-variable "binauthz_dry_run" {
-  description = "Only log images that enable_binauthz_enforcement would block"
-  type        = bool
-  default     = false
-}
-
-variable "binauthz_extra_images" {
-  description = "More image patterns to allow, such as ghcr.io/example/tool:*"
-  type        = list(string)
-  default     = []
-
-  validation {
-    condition     = alltrue([for p in var.binauthz_extra_images : can(regex("^[a-z0-9.-]+/([^*/]+/)*[^*/]+([:@/][*]{1,2})?$", p))])
-    error_message = "Name at least a registry and a repository; a wildcard may only follow the last :, @ or / after them."
-  }
 }

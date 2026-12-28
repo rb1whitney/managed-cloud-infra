@@ -18,6 +18,9 @@ spec:
     {{- else }}
     path: {{ $app.path }}
     {{- end }}
+    {{- if $app.kustomize }}
+    kustomize: {{- $app.kustomize | toYaml | nindent 6 }}
+    {{- end }}
     {{- if $app.valuesObject }}
     helm:
       values: |

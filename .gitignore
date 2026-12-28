@@ -30,6 +30,7 @@ terraform.rc
 # Environment profiles hold no secrets and must be versioned
 !workspaces/aws/envs/*.tfvars
 !workspaces/gcp/envs/*.tfvars
+!config/project.tfvars
 
 # Python caches
 __pycache__/

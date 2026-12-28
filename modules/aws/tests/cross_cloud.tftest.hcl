@@ -19,6 +19,7 @@ mock_provider "tls" {
 }
 
 variables {
+  services                  = ["edge-gateway", "cloud-boot-app", "audit-service"]
   project_name              = "three-service-mesh"
   environment               = "dev"
   single_nat_gateway        = true

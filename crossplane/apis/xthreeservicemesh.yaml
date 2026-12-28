@@ -38,4 +38,7 @@ spec:
                       default: cloud-boot-app
                     repoURL:
                       type: string
-                      default: https://github.com/rb1whitney/managed-cloud-infra.git
+                      description: Repository you own that holds the output of bin/render_overlay.py
+                    path:
+                      type: string
+                      description: Folder in that repository to deploy

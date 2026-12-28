@@ -8,6 +8,8 @@ spec:
     environment: gcp
     size: large
     namespace: cloud-boot-app
+    repoURL: https://github.com/example/deployments.git
+    path: gcp
   compositionSelector:
     matchLabels:
       provider: gcp

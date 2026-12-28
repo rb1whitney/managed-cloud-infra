@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Codifies Step 2a: GCS backend init, workspaces/gcp plan/apply (dev or staging),
-# fresh Artifact Registry login, and :v0.1.0 image build/push.
+# fresh Artifact Registry login, and service image build/push.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 GCP_PROJECT_ID="${GCP_PROJECT_ID:?Set GCP_PROJECT_ID}"
 DEPLOYER_SA="${DEPLOYER_SA:?Set DEPLOYER_SA}"
@@ -20,9 +20,8 @@ terraform -chdir="$GCP_DIR" init -input=false -reconfigure \
   -backend-config="impersonate_service_account=${DEPLOYER_SA}"
 
 terraform -chdir="$GCP_DIR" plan -input=false \
-  -var="enable_gcp=true" \
-  -var="project_name=three-service-mesh" \
-  -var="environment=${ENV_NAME}" \
+  -var-file="../../config/project.tfvars" \
+  -var-file="envs/${ENV_NAME}.tfvars" \
   -var="gcp_project_id=${GCP_PROJECT_ID}" \
   -var="impersonate_service_account=${DEPLOYER_SA}" \
   -var="notification_email=${NOTIF_EMAIL}" \
@@ -32,14 +31,17 @@ terraform -chdir="$GCP_DIR" plan -input=false \
 terraform -chdir="$GCP_DIR" apply -input=false tfplan
 rm -f "${GCP_DIR}/tfplan"
 
-AR_URL="$(terraform -chdir="$GCP_DIR" output -raw artifact_registry_url)"
-gcloud auth print-access-token | podman login -u oauth2accesstoken --password-stdin us-central1-docker.pkg.dev
+# Names come from tfvars through the Terraform output "deployment"
+names="$(ENV="$ENV_NAME" python3 "${ROOT_DIR}/bin/deployment.py" gcp)"
+eval "$names"
+gcloud auth print-access-token | podman login -u oauth2accesstoken --password-stdin "${REGISTRY%%/*}"
 
-podman build -t "${AR_URL}/edge-gateway:v0.1.0" "${ROOT_DIR}/apps/edge-gateway"
-podman push "${AR_URL}/edge-gateway:v0.1.0"
-podman build -t "${AR_URL}/audit-service:v0.1.0" "${ROOT_DIR}/apps/audit-service"
-podman push "${AR_URL}/audit-service:v0.1.0"
-podman build -t "${AR_URL}/cloud-boot-app:v0.1.0" "${ROOT_DIR}/../cloud-boot-app"
-podman push "${AR_URL}/cloud-boot-app:v0.1.0"
+for svc in $SERVICES; do
+  # cloud-boot-app is a repository of its own, checked out beside this one
+  context="${ROOT_DIR}/apps/${svc}"
+  [[ -d "$context" ]] || context="${ROOT_DIR}/../${svc}"
+  podman build -t "${REGISTRY}/${svc}:${IMAGE_TAG}" "$context"
+  podman push "${REGISTRY}/${svc}:${IMAGE_TAG}"
+done
 
 echo "GCP infrastructure & images ready for environment=${ENV_NAME}."

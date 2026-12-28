@@ -1,34 +1,49 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Prints the cluster-specific Helm values for gitops-platform on EKS to stdout.
-: "${CLUSTER_NAME:?}" "${AWS_REGION:?}" "${VPC_ID:?}" "${LBC_ROLE_ARN:?}" "${ESO_ROLE_ARN:?}" "${ALLOWED_CIDR:?}"
-: "${OPENBAO_ROLE_ARN:?}" "${OPENBAO_KMS_KEY_ID:?}" "${FLUENTBIT_ROLE_ARN:?}"
+# Usage: render_platform_values.sh [aws|gcp]
+# Prints the Helm values for gitops-platform that belong to one deployment.
+CLOUD="${1:-aws}"
+# Names come from tfvars through the Terraform output "deployment"
+names="$(python3 "$(dirname "${BASH_SOURCE[0]}")/deployment.py" "${CLOUD}")"
+eval "${names}"
 
+if [[ "${CLOUD}" == "gcp" ]]; then
+  cat <<YAML
+apps:
+  temporal-fleet:
+    kustomize:
+      images:
+        - "localhost:5000/factory-orchestrator-worker=${REGISTRY}/factory-orchestrator-worker"
+YAML
+  exit 0
+fi
+
+: "${ALLOWED_CIDR:?addresses that may reach the gateway, such as 203.0.113.10/32}"
 cat <<YAML
 apps:
   aws-load-balancer-controller:
     valuesObject:
       clusterName: "${CLUSTER_NAME}"
-      region: "${AWS_REGION}"
+      region: "${REGION}"
       vpcId: "${VPC_ID}"
       serviceAccount:
         annotations:
-          eks.amazonaws.com/role-arn: "${LBC_ROLE_ARN}"
+          eks.amazonaws.com/role-arn: "${AWS_LB_CONTROLLER_ROLE_ARN}"
   external-secrets:
     valuesObject:
       serviceAccount:
         annotations:
-          eks.amazonaws.com/role-arn: "${ESO_ROLE_ARN}"
+          eks.amazonaws.com/role-arn: "${EXTERNAL_SECRETS_ROLE_ARN}"
   aws-for-fluent-bit:
     valuesObject:
       serviceAccount:
         annotations:
-          eks.amazonaws.com/role-arn: "${FLUENTBIT_ROLE_ARN}"
+          eks.amazonaws.com/role-arn: "${FLUENT_BIT_ROLE_ARN}"
       cloudWatchLogs:
         enabled: true
-        region: "${AWS_REGION}"
-        logGroupName: "/aws/eks/${CLUSTER_NAME}/application"
+        region: "${REGION}"
+        logGroupName: "${LOG_GROUP}"
         autoCreateGroup: false
   openbao:
     valuesObject:
@@ -49,7 +64,7 @@ apps:
                 path = "/openbao/data"
               }
               seal "awskms" {
-                region     = "${AWS_REGION}"
+                region     = "${REGION}"
                 kms_key_id = "${OPENBAO_KMS_KEY_ID}"
               }
               service_registration "kubernetes" {}
@@ -58,13 +73,9 @@ apps:
       service:
         loadBalancerSourceRanges:
           - "${ALLOWED_CIDR}"
-YAML
-if [ -n "${TRIVY_ROLE_ARN:-}" ]; then
-cat <<YAML
   trivy-operator:
     valuesObject:
       serviceAccount:
         annotations:
-          eks.amazonaws.com/role-arn: "${TRIVY_ROLE_ARN}"
+          eks.amazonaws.com/role-arn: "${TRIVY_OPERATOR_ROLE_ARN}"
 YAML
-fi

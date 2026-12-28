@@ -21,13 +21,14 @@ def test_aws_eks_security_hardening():
     assert 'module "irsa_vpc_cni"' in irsa_roles
     assert "AmazonEKS_CNI_Policy" in irsa_roles
 
-    aws_sec = (MCI_ROOT / "modules" / "aws" / "security.tf").read_text(encoding="utf-8")
-    assert 'resource "aws_guardduty_detector" "eks"' in aws_sec
+    aws_sec = (MCI_ROOT / "workspaces" / "aws-bootstrap" / "account_security.tf").read_text(encoding="utf-8")
+    assert 'resource "aws_guardduty_detector" "main"' in aws_sec
     assert 'name        = "EKS_RUNTIME_MONITORING"' in aws_sec
     assert 'name        = "EKS_AUDIT_LOGS"' in aws_sec
 
-    staging_tfvars = (MCI_ROOT / "workspaces" / "aws" / "envs" / "staging.tfvars").read_text(encoding="utf-8")
-    assert "enable_guardduty_eks_runtime = true" in staging_tfvars
+    # One per account, so no environment switches it on by itself any more: the go-live checklist has to
+    checklist = (MCI_ROOT / "docs" / "cross_cloud.md").read_text(encoding="utf-8").split("## Before going live")[1]
+    assert "enable_guardduty_eks_runtime" in checklist
 
 
 def test_gcp_gke_private_endpoint_configurable():

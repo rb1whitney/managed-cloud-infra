@@ -1,27 +1,24 @@
 module "aws_infra" {
-  source                       = "../../modules/aws"
-  project_name                 = var.project_name
-  environment                  = var.environment
-  vpc_cidr                     = var.vpc_cidr
-  subnet_ids                   = var.subnet_ids
-  private_subnet_ids           = var.private_subnet_ids
-  kubernetes_version           = var.kubernetes_version
-  eks_endpoint_public_access   = var.eks_endpoint_public_access
-  enable_ssm_bastion           = var.enable_ssm_bastion
-  cluster_size                 = var.cluster_size
-  eks_endpoint_public_cidrs    = var.eks_endpoint_public_cidrs
-  single_nat_gateway           = var.single_nat_gateway
-  capacity_type                = var.capacity_type
-  cluster_log_types            = var.cluster_log_types
-  log_retention_days           = var.log_retention_days
-  notification_email           = var.notification_email
-  flow_log_traffic_type        = var.flow_log_traffic_type
-  enable_guardduty_eks_runtime = var.enable_guardduty_eks_runtime
-  enable_account_baseline      = var.enable_account_baseline
-  enable_s3_account_block      = var.enable_s3_account_block
-  allow_audit_log_deletion     = var.allow_audit_log_deletion
-  enable_cross_cloud           = var.enable_cross_cloud
-  cross_cloud_gke_issuer       = var.cross_cloud_gke_issuer
+  source                     = "../../modules/aws"
+  project_name               = var.project_name
+  services                   = var.services
+  environment                = var.environment
+  vpc_cidr                   = var.vpc_cidr
+  subnet_ids                 = var.subnet_ids
+  private_subnet_ids         = var.private_subnet_ids
+  kubernetes_version         = var.kubernetes_version
+  eks_endpoint_public_access = var.eks_endpoint_public_access
+  enable_ssm_bastion         = var.enable_ssm_bastion
+  cluster_size               = var.cluster_size
+  eks_endpoint_public_cidrs  = var.eks_endpoint_public_cidrs
+  single_nat_gateway         = var.single_nat_gateway
+  capacity_type              = var.capacity_type
+  cluster_log_types          = var.cluster_log_types
+  log_retention_days         = var.log_retention_days
+  notification_email         = var.notification_email
+  flow_log_traffic_type      = var.flow_log_traffic_type
+  enable_cross_cloud         = var.enable_cross_cloud
+  cross_cloud_gke_issuer     = var.cross_cloud_gke_issuer
 }
 
 module "kubernetes_addons" {

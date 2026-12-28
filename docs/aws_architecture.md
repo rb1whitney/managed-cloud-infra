@@ -8,7 +8,7 @@ This document specifies the AWS architecture for `managed-cloud-infra`: a Kubern
 
 1. **Two-tier IaC:** `workspaces/aws-bootstrap` owns the permanent pieces (budget, state bucket, deployer role). `workspaces/aws` owns disposable per-environment infrastructure.
 2. **No long-lived keys:** `aws login` issues temporary credentials, Terraform assumes `terraform-deployer`, pods use IAM Roles for Service Accounts (IRSA). No access keys or IAM users exist for this platform.
-3. **Cloud-neutral workload base:** `gitops-platform/fleet/apps/base/three-service-mesh/` has no AWS settings. Only `overlays/aws`, `overlays/aws-staging` and `values-aws*.yaml` do.
+3. **Cloud-neutral workload base:** `gitops-platform/fleet/apps/base/three-service-mesh/` has no AWS settings. Only `clouds/aws` and `values-aws*.yaml` do; names come from tfvars ([configuration](configuration.md)).
 4. **Credit-aware:** Free-plan eligible instance types, one NAT gateway in dev, destroy between sessions.
 
 ### Account model
@@ -76,7 +76,8 @@ Run once with the signed-in project identity. State is a **local file**; keep it
 | `aws_s3_bucket.tfstate` | Remote state | `three-service-mesh-tfstate-<account>`; versioned, SSE-S3, public access blocked, non-TLS requests denied, old versions expire after 30 days (keeping 5) |
 | `aws_iam_role.deployer` | Everything Terraform does | Trusts only the developer role |
 | `PowerUserAccess` attachment | Service permissions | All services except IAM and Organizations |
-| `scoped-iam` inline policy | IAM needed for EKS | Read IAM; create and manage only `three-service-mesh-*` roles, policies, instance profiles and EKS OIDC providers; explicit deny on modifying itself |
+| `scoped-iam` inline policy | IAM needed for EKS | Read IAM; create and manage only `three-service-mesh-*` roles, policies, instance profiles and EKS OIDC providers (GKE too with `enable_cross_cloud`); explicit deny on modifying itself or the account settings below |
+| `account_security.tf` | Settings an account has one of | CloudTrail, GuardDuty and the S3 account block, all off by default; see [cross_cloud.md](cross_cloud.md#related-hardening) |
 
 ### 3.1 Credential chain on the workstation
 ```text
@@ -153,7 +154,7 @@ The `credential_process` bridge exists because `modules/aws` pins the AWS provid
 
 ## 5. Layer 3: Platform, Service Mesh & Secrets (`gitops-platform/`)
 
-Values are layered: `values.yaml`, `values-aws.yaml`, (`values-aws-staging.yaml`), then cluster-specific values printed by `bin/render_aws_values.sh` (VPC ID, role ARNs, allowed CIDR). Those are never committed.
+Values are layered: `values.yaml`, `values-aws.yaml`, (`values-aws-staging.yaml`), then cluster-specific values printed by `bin/render_platform_values.sh` (VPC ID, role ARNs, allowed CIDR). Those are never committed.
 
 ### 5.1 Components and sync waves
 | Wave | Component | Version | AWS specifics |

@@ -166,7 +166,7 @@ resource "aws_iam_policy" "cluster_autoscaler" {
         Resource = "*"
         Condition = {
           StringEquals = {
-            "aws:ResourceTag/k8s.io/cluster-autoscaler/enabled"                                   = "true"
+            "aws:ResourceTag/k8s.io/cluster-autoscaler/enabled"                                = "true"
             "aws:ResourceTag/k8s.io/cluster-autoscaler/${var.project_name}-${var.environment}" = "owned"
           }
         }
@@ -291,40 +291,4 @@ module "irsa_trivy_operator" {
   policy_arns = [
     aws_iam_policy.trivy_ecr_readonly.arn
   ]
-}
-
-output "trivy_operator_role_arn" {
-  value = module.irsa_trivy_operator.role_arn
-}
-
-output "external_secrets_role_arn" {
-  value = module.irsa_external_secrets.role_arn
-}
-
-output "cert_manager_role_arn" {
-  value = module.irsa_cert_manager.role_arn
-}
-
-output "aws_lb_controller_role_arn" {
-  value = module.irsa_aws_lb_controller.role_arn
-}
-
-output "crossplane_role_arn" {
-  value = module.irsa_crossplane.role_arn
-}
-
-output "openbao_role_arn" {
-  value = module.irsa_openbao.role_arn
-}
-
-output "external_dns_role_arn" {
-  value = module.irsa_external_dns.role_arn
-}
-
-output "cluster_autoscaler_role_arn" {
-  value = module.irsa_cluster_autoscaler.role_arn
-}
-
-output "kms_key_arn" {
-  value = aws_kms_key.eks.arn
 }

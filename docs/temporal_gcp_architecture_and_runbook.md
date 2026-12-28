@@ -88,7 +88,7 @@ All four variables are `bool` with `default = false` in `modules/gcp/variables.t
 | :--- | :--- | :--- | :--- |
 | `enable_temporal_cloudsql` | `false` | `sqladmin` + `servicenetworking` APIs; `/24` PSA global internal range & VPC peering; `google_sql_database_instance.temporal` (`POSTGRES_16`, `db-custom-2-7680`, `ZONAL` non-prod / `REGIONAL` prod, `PD_SSD` `20 GB`, `disk_autoresize = true`, `disk_autoresize_limit = 50`, `ipv4_enabled = false`, `ssl_mode = "ENCRYPTED_ONLY"`, `deletion_protection = (env == "prod")`); `temporal` + `temporal_visibility` DBs; `wi_temporal_server` (`temp-srv-wi`, `roles/cloudsql.client`); firewall `allow_temporal_cloudsql_egress` (priority `1030`, `TCP 5432` to PSA `/24`) | Primary recurring billable driver when enabled (`db-custom-2-7680` runs 24/7 unless stopped or destroyed). Leave `false` to use cheaper in-cluster Postgres on `standard-rwo`. |
 | `enable_temporal_artifacts_bucket` | `false` | `google_storage_bucket.temporal_artifacts` (`<project_id>-temporal-artifacts`, `<= 49` chars, regional, `uniform_bucket_level_access = true`, `public_access_prevention = "enforced"`, 7-day `Delete` lifecycle, `force_destroy` non-prod); `wi_temporal_worker` (`temp-wrk-wi`, `roles/storage.objectUser` scoped to bucket) | Minimal idle cost (pennies/GB); auto-deletes objects after 7 days. |
-| `enable_temporal_binauthz_allowlist` | `false` | `google_binary_authorization_policy.temporal_allowlist` (`ALWAYS_DENY`, `ENFORCED_BLOCK_AND_AUDIT_LOG`, 12 registry patterns); firewall `allow_https_egress` (priority `1040`, `0.0.0.0/0` `TCP 443` via Cloud NAT) | Zero direct resource cost; required when pulling `docker.io/temporalio/*` through `PROJECT_SINGLETON_POLICY_ENFORCE` and VPC priority `65534` deny-all egress. |
+| `enable_temporal_binauthz_allowlist` | `false` | firewall `allow_https_egress` (priority `1040`, `0.0.0.0/0` `TCP 443` via Cloud NAT) | Zero direct resource cost; required to pull `docker.io/temporalio/*` through the priority `65534` deny-all egress. With image enforcement on, also set `allow_temporal_images` in `workspaces/gcp-bootstrap`. |
 | `enable_temporal_observability` | `false` | `google_monitoring_dashboard.temporal_stress` (`temporal-stress-overview` with 4 widgets: pod CPU, pod memory, `k8s_oom_events` log metric, and `prometheus.googleapis.com/service_requests/counter`) | Dashboard itself is free; GMP metric ingestion bills by sample volume beyond free tier. |
 
 Key conditional outputs in `modules/gcp/outputs.tf` (return `null` when toggled off):
@@ -108,7 +108,7 @@ All three apps default to `enabled: false` in `values.yaml`, `values-gcp.yaml`, 
 | `apps.temporal-fleet` | `false` | `0` | `gitops-platform/fleet/apps/temporal-fleet` | `Namespace/temporal` (PSA labels), 7 `NetworkPolicy` manifests, Spot `factory-orchestrator-worker` Deployment (`TEMPORAL_METRICS_BIND=0.0.0.0:9091`, `readOnlyRootFilesystem: true`, non-root `10001`), and Spot `temporal-omes-smoke` Job (`docker.io/temporalio/omes:v0.5.0`, `ttlSecondsAfterFinished: 600`). Keep `false` when idle. |
 
 > [!WARNING]
-> Before enabling `apps.temporal-fleet.enabled: true`, override the placeholder image (`REPLACE_GCP_PROJECT_ID`) and empty `FACTORY_ARTIFACT_BUCKET` env var in `gitops-platform/fleet/apps/temporal-fleet/worker-deployment.yaml` via Kustomize patch/overlay.
+> Before enabling `apps.temporal-fleet.enabled: true`, pass the output of `bin/render_platform_values.sh gcp` to Helm, which sets the worker image, and set the empty `FACTORY_ARTIFACT_BUCKET` env var in `gitops-platform/fleet/apps/temporal-fleet/worker-deployment.yaml` via Kustomize patch/overlay.
 
 ---
 
@@ -118,7 +118,7 @@ All three apps default to `enabled: false` in `values.yaml`, `values-gcp.yaml`, 
 - **GKE Autopilot Node SA Limitation (`modules/gcp/main.tf`)**: Dedicated `google_service_account.gke_nodes` (`<project<=12>-<env<=6>-gke-node`) with 5 minimal roles (`roles/logging.logWriter`, `roles/monitoring.metricWriter`, `roles/monitoring.viewer`, `roles/stackdriver.resourceMetadata.writer`, `roles/artifactregistry.reader`) is provisioned, but `node_config.service_account` is omitted from `google_container_cluster.autopilot_cluster` because Autopilot ignores it and causes perpetual ForceNew cluster replacement (see Lesson 4 below).
 - **GKE Security Posture Scanning (`modules/gcp/main.tf`)**: Enabled `security_posture_config { mode = "BASIC"; vulnerability_mode = "VULNERABILITY_BASIC" }`.
 - **Bootstrap IAM Guardrails (`workspaces/gcp-bootstrap/main.tf`)**: `terraform-deployer` holds `roles/resourcemanager.projectIamAdmin` gated by CEL condition `delegated-workload-roles-only` (`hasOnly` allowlist of 10 approved roles, including the 4 newly allowlisted node SA logging/monitoring roles). Developer SA impersonation expires automatically via `request.time < timestamp(var.impersonation_expiry_rfc3339)` (default `2027-01-01T00:00:00Z`), with optional `ci_wif_impersonation` for keyless CI.
-- **Binary Authorization (`ALWAYS_DENY`)**: `google_binary_authorization_policy.temporal_allowlist` enforces `ENFORCED_BLOCK_AND_AUDIT_LOG` with `default_admission_rule.evaluation_mode = "ALWAYS_DENY"` and 12 explicit patterns:
+- **Binary Authorization (`ALWAYS_DENY`)**: with `enable_binauthz_enforcement` in `workspaces/gcp-bootstrap`, `google_binary_authorization_policy.image_allowlist` enforces `ENFORCED_BLOCK_AND_AUDIT_LOG` with `default_admission_rule.evaluation_mode = "ALWAYS_DENY"`. `allow_temporal_images` adds the Temporal patterns below:
   1. `gke.gcr.io/*`
   2. `gcr.io/gke-release/*`
   3. `us-docker.pkg.dev/gke-release/*`
@@ -274,7 +274,7 @@ kubectl apply -k gitops-platform/fleet/apps/addons/temporal-monitoring/
 
 # After installing Temporal Helm chart 0.72.0 with Cloud SQL TLS + per-component containerSecurityContext:
 # Create/patch dedicated temporal-web and temporal-admintools KSAs (automountServiceAccountToken: false)
-# Only apply worker-deployment.yaml / omes-stress-job.yaml after replacing REPLACE_GCP_PROJECT_ID and FACTORY_ARTIFACT_BUCKET
+# Only apply worker-deployment.yaml / omes-stress-job.yaml after setting the worker image (localhost:5000/... is the local one) and FACTORY_ARTIFACT_BUCKET
 ```
 
 ### 6.4 Day-2 Verification & Operations

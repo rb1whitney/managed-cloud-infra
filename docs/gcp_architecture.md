@@ -6,7 +6,7 @@ This document specifies the end-to-end Google Cloud architecture for `managed-cl
 The architecture follows four core principles:
 1. **Two-Tier IaC Separation**: `workspaces/gcp-bootstrap` owns permanent project identity, billing safeguards, and remote state; `workspaces/gcp` owns ephemeral dev/prod infrastructure that can be cleanly destroyed between sessions.
 2. **Keyless Identity Everywhere**: Developers impersonate `terraform-deployer` via short-lived OAuth tokens (`roles/iam.serviceAccountTokenCreator`), and Kubernetes pods authenticate to GCP Secret Manager via GKE Workload Identity — zero static JSON keys.
-3. **Cloud-Agnostic Workload Base**: `gitops-platform/fleet/apps/base/three-service-mesh/` contains zero GCP-specific config; `overlays/gcp/` swaps only Artifact Registry URLs and `ClusterSecretStore/gcp-secret-manager`.
+3. **Cloud-Agnostic Workload Base**: `gitops-platform/fleet/apps/base/three-service-mesh/` contains zero GCP-specific config; `clouds/gcp/` swaps only Artifact Registry URLs and `ClusterSecretStore/gcp-secret-manager`, with names from tfvars ([configuration](configuration.md)).
 4. **Trial-Credit Cost Control**: Leverages GKE Autopilot's free cluster management waiver, `small` T-shirt sizing (`1` replica), and Cloud Logging probe exclusion filters to stay well within a `$300` Free Trial budget.
 
 ---
@@ -48,7 +48,7 @@ Executed once with personal GCP credentials (`gcloud auth application-default lo
 | `google_project_service.bootstrap` | Bootstrap APIs | `cloudresourcemanager`, `serviceusage`, `iam`, `billingbudgets`, `storage` |
 | `google_billing_budget.dev` | Spend guardrails | `$50/mo` default threshold with alerts at `25%`, `50%`, and `100%` |
 | `google_storage_bucket.tfstate` | Remote Terraform state | `us-central1`, `uniform_bucket_level_access = true`, `public_access_prevention = "enforced"`, versioning + keep-5 lifecycle |
-| `google_service_account.terraform_deployer` | Least-privilege deployer | Scoped `storage.objectAdmin` on state bucket + project roles (`compute.networkAdmin`, `compute.securityAdmin`, `container.admin`, `artifactregistry.admin`, `cloudkms.admin`, `gkehub.admin`, `iam.serviceAccountAdmin`, `serviceusage.serviceUsageAdmin`, `logging.configWriter`, `monitoring.editor`, `binaryauthorization.policyEditor`, `cloudsql.admin`, `servicenetworking.networksAdmin`, `storage.admin`) + conditional `resourcemanager.projectIamAdmin` (`delegated-workload-roles-only` `hasOnly` allowlist of 10 least-privilege workload/node roles) |
+| `google_service_account.terraform_deployer` | Least-privilege deployer | Scoped `storage.objectAdmin` on state bucket + project roles (`compute.networkAdmin`, `compute.securityAdmin`, `container.admin`, `artifactregistry.admin`, `cloudkms.admin`, `gkehub.admin`, `iam.serviceAccountAdmin`, `serviceusage.serviceUsageAdmin`, `logging.configWriter`, `monitoring.editor`, `cloudsql.admin`, `servicenetworking.networksAdmin`, `storage.admin`) + conditional `resourcemanager.projectIamAdmin` (`delegated-workload-roles-only` `hasOnly` allowlist of 10 least-privilege workload/node roles) |
 | `google_service_account_iam_member.developer_impersonation` | Time-bound keyless auth | Grants `roles/iam.serviceAccountTokenCreator` to developer email with IAM condition `request.time < timestamp(var.impersonation_expiry_rfc3339)` (default `2027-01-01T00:00:00Z`) |
 | `google_service_account_iam_member.ci_wif_impersonation` | Optional CI WIF auth | Grants `roles/iam.workloadIdentityUser` to `var.ci_wif_principal` when set |
 
@@ -89,7 +89,7 @@ Enables `compute`, `container`, `cloudkms`, `artifactregistry`, `secretmanager`,
 - **Minimal Node Service Account**: Replaces the default Compute Engine service account (`roles/editor`) with dedicated `google_service_account.gke_nodes` (`<project<=12>-<env<=6>-gke-node`) bound to 5 minimal roles (`roles/logging.logWriter`, `roles/monitoring.metricWriter`, `roles/monitoring.viewer`, `roles/stackdriver.resourceMetadata.writer`, `roles/artifactregistry.reader`). Wired via `node_config.service_account` (Autopilot rejects `cluster_autoscaling.auto_provisioning_defaults.service_account` on `UpdateCluster` with HTTP 400).
 - **Security Posture Scanning**: `security_posture_config` enables `mode = "BASIC"` and `vulnerability_mode = "VULNERABILITY_BASIC"` for built-in workload configuration and CVE scanning.
 - **GKE Autopilot Core**: Private worker nodes (`enable_private_nodes = true`), `REGULAR` release channel, parameterized `master_authorized_networks_config` (`var.master_authorized_cidrs`), `deletion_protection` (default `true`; set `false` only for ephemeral dev), and `issue_client_certificate = false`.
-- **Binary Authorization**: Cluster enforces `PROJECT_SINGLETON_POLICY_ENFORCE`. When `enable_temporal_binauthz_allowlist = true`, `modules/gcp/temporal.tf` deploys `google_binary_authorization_policy.temporal_allowlist` with `default_admission_rule.evaluation_mode = "ALWAYS_DENY"` (`ENFORCED_BLOCK_AND_AUDIT_LOG`) and a 12-pattern registry allowlist covering GKE/GMP/CSM (`gke.gcr.io/*`, `gcr.io/gke-release/*`, `us-docker.pkg.dev/gke-release/*`, `${var.region}-artifactregistry.gcr.io/gke-release/*`), regional Artifact Registry apps, `docker.io/temporalio/*`, `docker.io/bitnami/*`, `docker.io/library/postgres`, `docker.io/library/postgres:*`, `docker.io/aquasec/*`, `ghcr.io/aquasecurity/*`, and `registry.k8s.io/*`.
+- **Binary Authorization**: Every cluster follows the project's single policy (`PROJECT_SINGLETON_POLICY_ENFORCE`). `enable_binauthz_enforcement` in `workspaces/gcp-bootstrap` sets it to block every image that `image_policy.tf` does not list; `binauthz_dry_run` only logs, and `allow_temporal_images` adds the Temporal images. Cluster applies cannot change the policy.
 - **Cloud KMS Isolation**: Dedicated `gke-key` (bound to `container-engine-robot` service identity for etcd `database_encryption`) and separate `openbao-key` (`rotation_period = 7776000s`).
 - **Fleet & Managed Cloud Service Mesh**: Registers cluster in `google_gke_hub_membership` (`ConfigManagement` omitted so ArgoCD remains the single GitOps engine) and enables `google_gke_hub_feature.mesh` (`servicemesh`, `MANAGEMENT_AUTOMATIC` -> `asm-managed` via Traffic Director).
 
@@ -118,19 +118,19 @@ Enables `compute`, `container`, `cloudkms`, `artifactregistry`, `secretmanager`,
 | `-25` | `external-secrets` (`2.5.0`) | Syncs GCP Secret Manager secrets into K8s `Secret`s |
 | `-20` | `openbao` (`0.28.3`) | Optional self-hosted Vault-compatible store |
 
-### 5.2 Zero-Trust Mesh & Secrets (`base/three-service-mesh/`, `overlays/gcp/`)
-- **mTLS & RBAC** (`istio-mesh.yaml`, `overlays/gcp/`, `overlays/gcp-staging/`): Namespace `istio.io/rev: asm-managed` + `default-strict-mtls` (`STRICT`), `default-deny-all` `AuthorizationPolicy`, and explicit `ALLOW` rules using GKE Workload Identity SPIFFE principals (`<project_id>.svc.id.goog/ns/<ns>/sa/<sa>` instead of `cluster.local`):
+### 5.2 Zero-Trust Mesh & Secrets (`base/three-service-mesh/`, `clouds/gcp/`)
+- **mTLS & RBAC** (`istio-mesh.yaml`, `clouds/gcp/`): Namespace `istio.io/rev: asm-managed` + `default-strict-mtls` (`STRICT`), `default-deny-all` `AuthorizationPolicy`, and explicit `ALLOW` rules using GKE Workload Identity SPIFFE principals (`<project_id>.svc.id.goog/ns/<ns>/sa/<sa>` instead of `cluster.local`):
   - `istio-gateway` SA -> `edge-gateway` (`/api/overview`, `/api/events`, `/healthz`)
   - `edge-gateway` SA -> `cloud-boot-app` (`/cloud-boot-app/*`)
   - `edge-gateway` + `cloud-boot-app` SAs -> `audit-service` (`/events`, `/healthz`, `/readyz`)
   - `monitoring` / `victoria-metrics-k8s-stack` -> `/metrics`
 - **Route Safety**: `VirtualService` splits `POST /api/events` (`retries.attempts: 0` to prevent duplicate writes) from `GET /api/overview` & `/healthz` (`retries.attempts: 2`, `perTryTimeout: 2s`).
-- **Secrets**: `Namespace` (`sync-wave: -2`) and `ExternalSecret`s (`sync-wave: -1`) sync before Deployments. `overlays/gcp/` patches `secretStoreRef.name` to `gcp-secret-manager` (using pod Workload Identity ADC).
+- **Secrets**: `Namespace` (`sync-wave: -2`) and `ExternalSecret`s (`sync-wave: -1`) sync before Deployments. `clouds/gcp/` patches `secretStoreRef.name` to `gcp-secret-manager` (using pod Workload Identity ADC).
 
 ### 5.3 On-Prem (`k3s`) to GKE Autopilot Migration Caveats
 Moving from local `k3s` to managed GKE Autopilot introduces five operational constraints enforced by platform architecture:
 1. **Managed Namespace Warden (`kube-system`)**: GKE Autopilot blocks ArgoCD/Helm mutations inside `kube-system` (`managed-namespaces-limitation`). `istio-cni` must deploy into `istio-system`, never `kube-system`.
-2. **Webhook & CRD Ordering**: `istio-gateway` uses `image: auto`, which requires `istiod`'s mutating webhook to be `Running` before pod creation (otherwise `docker.io/library/auto:latest` fails with `ImagePullBackOff`). Similarly, `overlays/gcp` `ClusterSecretStore`/`ExternalSecret` manifests require `external-secrets-webhook` endpoints before `kubectl apply -k`.
+2. **Webhook & CRD Ordering**: `istio-gateway` uses `image: auto`, which requires `istiod`'s mutating webhook to be `Running` before pod creation (otherwise `docker.io/library/auto:latest` fails with `ImagePullBackOff`). Similarly, `clouds/gcp` `ClusterSecretStore`/`ExternalSecret` manifests require `external-secrets-webhook` endpoints before the application is applied.
 3. **Polyglot Build Context Hygiene**: Repositories containing Terraform `.terraform/` provider caches (`terraform-provider-aws` etc.) must include `**/.terraform` in `.dockerignore` to prevent `podman`/`docker` `COPY .` OOM failures.
 4. **Multi-Cluster `KUBECONFIG` Isolation**: Keep GKE credentials in `~/.kube/gke-dev.yaml` (with `gke-gcloud-auth-plugin`) isolated from root-owned on-prem `/etc/rancher/k3s/k3s.yaml`.
 5. **ADC Quota Project on Billing APIs**: `workspaces/gcp-bootstrap` `google_billing_budget` requires `USER_PROJECT_OVERRIDE=true GOOGLE_BILLING_PROJECT=<project_id>` when using local OAuth ADC credentials.
@@ -150,7 +150,7 @@ In `gitops-platform/values-gcp-staging.yaml`, GCP Free Trial's `250 GB` `SSD_TOT
 | `alloy`, `prometheus`, `jaeger`, `grafana` | Not yet adapted to the managed mesh | **Cloud Logging + Cloud Monitoring** (`modules/gcp/telemetry.tf` metrics, alerts, dashboard) |
 | `gatekeeper` | Multi-pod webhook overhead; overlaps Autopilot guardrails | **GKE Autopilot Warden** + **Binary Authorization** (`PROJECT_SINGLETON_POLICY_ENFORCE`) |
 | `kiali` | UI pod overhead | **Cloud Service Mesh Fleet Console** + `skill-code-map` live K8s graph (`unified-graph.json`) |
-| `crossplane` | Controller CPU overhead after provisioning | **Terraform (`workspaces/gcp`) + Kustomize (`overlays/gcp-staging`)** |
+| `crossplane` | Controller CPU overhead after provisioning | **Terraform (`workspaces/gcp`) + Kustomize (`bin/render_overlay.py gcp`)** |
 
 ---
 
@@ -164,7 +164,7 @@ In `gitops-platform/values-gcp-staging.yaml`, GCP Free Trial's `250 GB` `SSD_TOT
   - `small`: `1` replica per service
   - `medium`: `2` replicas + `PodDisruptionBudget` (`minAvailable: 1`)
   - `large`: `3` replicas + `PodDisruptionBudget` (`minAvailable: 2`) + `HPA` (`3–10` @ `70%` CPU)
-- **Crossplane v2 Boundary** (`crossplane/`): `XThreeServiceMesh` XRD + Pipeline Mode `Composition` (`composition-gcp.yaml`) uses in-cluster `provider-kubernetes` SA (no external cloud key needed) to reconcile `ThreeServiceMesh` Claims into ArgoCD `overlays/gcp` + `crossplane-mesh-profile`, leaving VPC/GKE/KMS/AR in Terraform.
+- **Crossplane v2 Boundary** (`crossplane/`): `XThreeServiceMesh` XRD + Pipeline Mode `Composition` (`composition-gcp.yaml`) uses in-cluster `provider-kubernetes` SA (no external cloud key needed) to reconcile `ThreeServiceMesh` Claims into an ArgoCD application (repository and path from the claim) + `crossplane-mesh-profile`, leaving VPC/GKE/KMS/AR in Terraform.
 - **Secret Seeding (No Chicken-and-Egg)**: `Secret Manager` secret values (`edge-gateway`, `cloud-boot-app`, `audit-service`) are seeded via `gcloud secrets create` / CI prior to Wave `0`, while ESO (`Wave -25`) syncs them into K8s `Secret`s at `Wave -1`.
 - **Autopilot & Gatekeeper Note**: OPA Gatekeeper (`Wave -26`) enforces (`deny`) `K8sRequiredNonRoot` in `cloud-boot-app`; this has not been run on GKE since the change. It only validates and mutates nothing, so it should not conflict with GKE Autopilot's admission guardrails.
 
@@ -233,7 +233,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- |
 | Terraform | `enable_temporal_cloudsql` | `false` | `sqladmin` + `servicenetworking` APIs, `/24` PSA range & peering, Cloud SQL PG16 (`db-custom-2-7680`, `ENCRYPTED_ONLY`, `disk_autoresize = true`, `disk_autoresize_limit = 50`, `temporal` + `temporal_visibility` DBs), `temp-srv-wi` (`roles/cloudsql.client`), egress firewall priority `1030` (`TCP 5432`) |
 | Terraform | `enable_temporal_artifacts_bucket` | `false` | Regional GCS bucket `<project_id>-temporal-artifacts` (`uniform_bucket_level_access = true`, `public_access_prevention = "enforced"`, 7-day delete lifecycle, `force_destroy` non-prod), `temp-wrk-wi` (`roles/storage.objectUser`) |
-| Terraform | `enable_temporal_binauthz_allowlist` | `false` | `google_binary_authorization_policy.temporal_allowlist` (`ALWAYS_DENY`, `ENFORCED_BLOCK_AND_AUDIT_LOG`, 12 patterns) + egress firewall priority `1040` (`TCP 443` via Cloud NAT) |
+| Terraform | `enable_temporal_binauthz_allowlist` | `false` | Egress firewall priority `1040` (`TCP 443` via Cloud NAT). The images are allowed by `allow_temporal_images` in `workspaces/gcp-bootstrap` |
 | Terraform | `enable_temporal_observability` | `false` | `google_monitoring_dashboard.temporal_stress` (Temporal CPU, memory, OOM log metric, GMP `prometheus.googleapis.com/service_requests/counter`) |
 | GitOps / Helm | `apps.temporal.enabled` | `false` | Temporal Helm chart `0.72.0` (`syncWave: -10`), per-component `containerSecurityContext` on all 6 components, `standard-rwo` `10Gi` PVC (when Cloud SQL is off), Spot worker selector on GCP |
 | GitOps / Helm | `apps.temporal-monitoring.enabled` | `false` | GMP `PodMonitoring` CRDs (`syncWave: -5`) scraping Temporal server (`:9090`, narrowed to `frontend`/`history`/`matching`/`worker`) and `factory-orchestrator-worker` (`:9091`) |
@@ -251,7 +251,7 @@ flowchart TB
 | Tool | Minimum Version | Role |
 | :--- | :--- | :--- |
 | `gcloud` | `>= 470.0.0` | ADC login, billing, GKE credentials |
-| `terraform` | `>= 1.5.0` | `gcp-bootstrap` & `gcp` provisioning |
+| `terraform` | `>= 1.7.0` | `gcp-bootstrap` & `gcp` provisioning |
 | `kubectl` / `helm` | `1.30+` / `3.16+` | Verification & Helm template checks |
 | `crossplane` CLI | `>= 1.18` (optional) | Inspecting `XThreeServiceMesh` compositions |
 - **Post-Deployment Verifier** (`bin/verify_deployment.py gcp`): Validates platform Deployments, `istio-injection`, `STRICT` mTLS, `AuthorizationPolicy`, all active pods (native `initContainerStatuses` + classic `containerStatuses`), `ClusterSecretStore`, 3 `ExternalSecret`s, ArgoCD `Synced`+`Healthy`, and live E2E HTTP (`/healthz`, signed `POST /api/events`, `GET /api/overview`).

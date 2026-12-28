@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: worker
-          image: us-central1-docker.pkg.dev/REPLACE_GCP_PROJECT_ID/three-service-mesh-dev-apps/factory-orchestrator-worker:0.1.0
+          image: localhost:5000/factory-orchestrator-worker:0.1.0
           imagePullPolicy: IfNotPresent
           ports:
             # Matches PodMonitoring factory-orchestrator-worker endpoint port

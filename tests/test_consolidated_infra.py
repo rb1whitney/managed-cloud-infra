@@ -30,7 +30,7 @@ def test_karpenter_and_gke_fleet_nap_migrated():
 
 def test_env_tfvars_and_gitops_fleet_migrated():
     for cloud in ("aws", "gcp"):
-        for env in ("dev", "prod"):
+        for env in ("dev", "staging", "prod"):
             tfv = MCI_ROOT / "workspaces" / cloud / "envs" / f"{env}.tfvars"
             assert tfv.is_file(), f"Missing {tfv}"
 
@@ -38,7 +38,7 @@ def test_env_tfvars_and_gitops_fleet_migrated():
         MCI_ROOT / "gitops-platform" / "fleet" / "apps" / "base" / "three-service-mesh" / "kustomization.yaml"
     )
     assert base_kustomization.is_file(), f"Missing {base_kustomization}"
-    for overlay in ("aws", "aws-staging", "gcp", "gcp-staging", "local"):
+    for overlay in ("aws", "gcp", "local"):
         overlay_k = MCI_ROOT / "gitops-platform" / "fleet" / "apps" / "overlays" / overlay / "kustomization.yaml"
         assert overlay_k.is_file(), f"Missing {overlay_k}"
 
@@ -93,7 +93,7 @@ def test_temporal_workload_toggles_default_false_and_annotated():
         )
     )
     assert blocks, f"No resource/module blocks found in {temporal_tf}"
-    gate_pattern = re.compile(r"count\s*=\s*var\.enable_temporal_[a-z_]+\s*\?\s*1\s*:\s*0")
+    gate_pattern = re.compile(r"count\s*=\s*var\.enable_temporal_[a-z_]+(\s*\|\|\s*var\.enable_cross_cloud)?\s*\?\s*1\s*:\s*0")
     for block in blocks:
         header = block.group(0).splitlines()[0]
         assert gate_pattern.search(block.group(2)), f"Ungated block in {temporal_tf}: {header}"
@@ -176,9 +176,10 @@ def test_temporal_workload_toggles_default_false_and_annotated():
         f"Expected narrowed matchExpressions selector in {pod_monitoring_path}"
     )
 
-    assert 'evaluation_mode  = "ALWAYS_DENY"' in temporal_text or re.search(
-        r'evaluation_mode\s*=\s*"ALWAYS_DENY"', temporal_text
-    ), f"BinAuthz must enforce ALWAYS_DENY in {temporal_tf}"
+    policy_tf = MCI_ROOT / "workspaces" / "gcp-bootstrap" / "image_policy.tf"
+    assert re.search(r'evaluation_mode\s*=\s*"ALWAYS_DENY"', policy_tf.read_text(encoding="utf-8")), (
+        f"BinAuthz must enforce ALWAYS_DENY in {policy_tf}"
+    )
     assert re.search(r'ssl_mode\s*=\s*"ENCRYPTED_ONLY"', temporal_text), (
         f"Cloud SQL must enforce ENCRYPTED_ONLY ssl_mode in {temporal_tf}"
     )
