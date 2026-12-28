@@ -19,6 +19,8 @@ module "aws_composition" {
   cluster_size                 = var.cluster_size
   enable_kubernetes_addons     = false
   enable_account_baseline      = var.enable_account_baseline
+  enable_s3_account_block      = var.enable_s3_account_block
+  allow_audit_log_deletion     = var.allow_audit_log_deletion
   enable_cross_cloud           = var.enable_cross_cloud
   cross_cloud_gke_issuer       = var.cross_cloud_gke_issuer
 }

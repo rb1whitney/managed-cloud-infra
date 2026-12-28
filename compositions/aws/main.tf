@@ -18,6 +18,8 @@ module "aws_infra" {
   flow_log_traffic_type        = var.flow_log_traffic_type
   enable_guardduty_eks_runtime = var.enable_guardduty_eks_runtime
   enable_account_baseline      = var.enable_account_baseline
+  enable_s3_account_block      = var.enable_s3_account_block
+  allow_audit_log_deletion     = var.allow_audit_log_deletion
   enable_cross_cloud           = var.enable_cross_cloud
   cross_cloud_gke_issuer       = var.cross_cloud_gke_issuer
 }

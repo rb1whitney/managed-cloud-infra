@@ -58,7 +58,7 @@ resource "google_binary_authorization_policy" "image_allowlist" {
 
   default_admission_rule {
     evaluation_mode  = "ALWAYS_DENY"
-    enforcement_mode = "ENFORCED_BLOCK_AND_AUDIT_LOG"
+    enforcement_mode = var.binauthz_dry_run ? "DRYRUN_AUDIT_LOG_ONLY" : "ENFORCED_BLOCK_AND_AUDIT_LOG"
   }
 
   depends_on = [google_project_service.required]

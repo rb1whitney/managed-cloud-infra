@@ -180,6 +180,10 @@ resource "google_compute_firewall" "allow_https_egress" {
     protocol = "tcp"
     ports    = ["443"]
   }
+
+  log_config {
+    metadata = "INCLUDE_ALL_METADATA"
+  }
 }
 
 # -----------------------------------------------------------------------------

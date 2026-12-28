@@ -53,7 +53,7 @@ resource "google_compute_router_nat" "main" {
   router                             = google_compute_router.main[0].name
   region                             = var.region
   project                            = var.project_id
-  nat_ip_allocate_option             = var.enable_cross_cloud ? "MANUAL_ONLY" : "AUTO_ONLY"
+  nat_ip_allocate_option             = local.fixed_nat_ip ? "MANUAL_ONLY" : "AUTO_ONLY"
   nat_ips                            = google_compute_address.cross_cloud_nat[*].self_link
   source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"
   enable_dynamic_port_allocation     = true

@@ -1,6 +1,8 @@
 # Runtime threat detection for EKS (GuardDuty EKS Audit Logs + Runtime Monitoring)
+# A region holds one detector, and deleting it deletes its findings. Both toggles share this one so that
+# switching between them never replaces it.
 resource "aws_guardduty_detector" "eks" {
-  count  = var.enable_guardduty_eks_runtime ? 1 : 0
+  count  = var.enable_guardduty_eks_runtime || var.enable_account_baseline ? 1 : 0
   enable = true
 }
 

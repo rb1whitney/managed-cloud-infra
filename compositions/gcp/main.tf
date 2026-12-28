@@ -19,7 +19,10 @@ module "gcp_infra" {
   enable_temporal_observability      = var.enable_temporal_observability
   enable_cross_cloud                 = var.enable_cross_cloud
   cross_cloud_eks_issuer             = var.cross_cloud_eks_issuer
+  cross_cloud_egress_ips             = var.cross_cloud_egress_ips
+  reserve_nat_ip                     = var.reserve_nat_ip
   enable_binauthz_enforcement        = var.enable_binauthz_enforcement
+  binauthz_dry_run                   = var.binauthz_dry_run
   binauthz_extra_images              = var.binauthz_extra_images
 }
 

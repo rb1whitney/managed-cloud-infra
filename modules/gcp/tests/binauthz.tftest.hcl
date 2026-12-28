@@ -51,6 +51,20 @@ run "on_denies_everything_not_listed" {
   }
 }
 
+run "dry_run_only_logs" {
+  command = plan
+
+  variables {
+    enable_binauthz_enforcement = true
+    binauthz_dry_run            = true
+  }
+
+  assert {
+    condition     = google_binary_authorization_policy.image_allowlist[0].default_admission_rule[0].enforcement_mode == "DRYRUN_AUDIT_LOG_ONLY"
+    error_message = "A dry run must not block anything."
+  }
+}
+
 run "features_bring_their_own_images" {
   command = plan
 

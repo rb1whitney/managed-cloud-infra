@@ -1,7 +1,7 @@
-# Account-level AWS security baseline (enable_account_baseline):
-# - S3 Block Public Access for the whole account (all 4 settings)
-# - Multi-region CloudTrail with log file validation and private, encrypted, versioned S3 bucket
-# - Regional GuardDuty detector (deduplicated with enable_guardduty_eks_runtime)
+# Account-level AWS security baseline:
+# - enable_account_baseline: multi-region CloudTrail with log file validation and private, encrypted, versioned
+#   S3 bucket, plus the regional GuardDuty detector in security.tf
+# - enable_s3_account_block: S3 Block Public Access for the whole account (all 4 settings)
 
 data "aws_caller_identity" "account_baseline" {}
 data "aws_region" "account_baseline" {}
@@ -13,7 +13,7 @@ locals {
 }
 
 resource "aws_s3_account_public_access_block" "baseline" {
-  count = var.enable_account_baseline ? 1 : 0
+  count = var.enable_s3_account_block ? 1 : 0
 
   block_public_acls       = true
   block_public_policy     = true
@@ -25,7 +25,7 @@ resource "aws_s3_bucket" "cloudtrail" {
   count = var.enable_account_baseline ? 1 : 0
 
   bucket        = "${var.project_name}-${var.environment}-cloudtrail-${data.aws_caller_identity.account_baseline.account_id}"
-  force_destroy = var.environment != "prod"
+  force_destroy = var.allow_audit_log_deletion
 }
 
 resource "aws_s3_bucket_ownership_controls" "cloudtrail" {
@@ -150,10 +150,4 @@ resource "aws_cloudtrail" "baseline" {
   enable_log_file_validation    = true
 
   depends_on = [aws_s3_bucket_policy.cloudtrail]
-}
-
-# Only one GuardDuty detector may exist per region; security.tf owns it when enable_guardduty_eks_runtime is true.
-resource "aws_guardduty_detector" "baseline" {
-  count  = var.enable_account_baseline && !var.enable_guardduty_eks_runtime ? 1 : 0
-  enable = true
 }

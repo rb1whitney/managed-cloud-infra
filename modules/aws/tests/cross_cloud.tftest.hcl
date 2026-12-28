@@ -73,3 +73,32 @@ run "issuer_must_be_a_gke_cluster" {
 
   expect_failures = [var.cross_cloud_gke_issuer]
 }
+
+run "the_key_works_only_through_secrets_manager" {
+  command = plan
+
+  variables {
+    enable_cross_cloud     = true
+    cross_cloud_gke_issuer = "https://container.googleapis.com/v1/projects/p/locations/us-central1/clusters/c"
+  }
+
+  override_resource {
+    target          = aws_secretsmanager_secret.cross_cloud
+    override_during = plan
+    values          = { arn = "arn:aws:secretsmanager:us-east-2:111122223333:secret:marker" }
+  }
+  override_resource {
+    target          = aws_kms_key.eks
+    override_during = plan
+    values          = { arn = "arn:aws:kms:us-east-2:111122223333:key/k" }
+  }
+  override_data {
+    target = data.aws_region.cross_cloud
+    values = { name = "us-east-2" }
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_policy.cross_cloud[0].policy).Statement[1].Condition.StringEquals["kms:ViaService"] == "secretsmanager.us-east-2.amazonaws.com"
+    error_message = "The peer must not call the cluster's KMS key directly."
+  }
+}

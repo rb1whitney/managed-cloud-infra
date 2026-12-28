@@ -4,6 +4,7 @@
 locals {
   # Shared with modules/aws/cross_cloud.tf and bin/xcloud_mtls.py
   cross_cloud_subject = "system:serviceaccount:xcloud-mtls:xcloud-mtls"
+  fixed_nat_ip        = local.create_vpc && (var.reserve_nat_ip || var.enable_cross_cloud)
 }
 
 resource "google_project_service" "cross_cloud" {
@@ -15,7 +16,7 @@ resource "google_project_service" "cross_cloud" {
 
 # The peer's load balancer admits this address only, so it has to outlive NAT scaling
 resource "google_compute_address" "cross_cloud_nat" {
-  count   = var.enable_cross_cloud && local.create_vpc ? 1 : 0
+  count   = local.fixed_nat_ip ? 1 : 0
   name    = "${var.project_name}-${var.environment}-nat-ip"
   region  = var.region
   project = var.project_id
@@ -28,6 +29,13 @@ resource "google_iam_workload_identity_pool" "cross_cloud" {
   workload_identity_pool_id = "cross-cloud-${var.environment}"
   description               = "Workloads of the peer EKS cluster"
   depends_on                = [google_project_service.cross_cloud]
+
+  lifecycle {
+    precondition {
+      condition     = local.create_vpc || length(var.cross_cloud_egress_ips) > 0
+      error_message = "With an existing network, enable_cross_cloud needs cross_cloud_egress_ips: the peer admits only those addresses."
+    }
+  }
 }
 
 resource "google_iam_workload_identity_pool_provider" "cross_cloud" {
@@ -59,7 +67,7 @@ resource "google_storage_bucket" "cross_cloud" {
   location                    = var.region
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
-  force_destroy               = true
+  force_destroy               = false
 }
 
 resource "google_storage_bucket_object" "cross_cloud" {
@@ -74,6 +82,11 @@ resource "google_storage_bucket_iam_member" "cross_cloud" {
   bucket = google_storage_bucket.cross_cloud[0].name
   role   = "roles/storage.objectViewer"
   member = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.cross_cloud[0].name}/subject/${local.cross_cloud_subject}"
+
+  condition {
+    title      = "marker-only"
+    expression = "resource.name == 'projects/_/buckets/${google_storage_bucket.cross_cloud[0].name}/objects/marker'"
+  }
 }
 
 output "cross_cloud" {
@@ -81,7 +94,7 @@ output "cross_cloud" {
   value = var.enable_cross_cloud ? {
     project_id  = var.project_id
     oidc_issuer = "https://container.googleapis.com/v1/projects/${var.project_id}/locations/${var.region}/clusters/${google_container_cluster.autopilot_cluster.name}"
-    egress_ips  = google_compute_address.cross_cloud_nat[*].address
+    egress_ips  = local.create_vpc ? google_compute_address.cross_cloud_nat[*].address : var.cross_cloud_egress_ips
     provider    = google_iam_workload_identity_pool_provider.cross_cloud[0].name
     bucket      = google_storage_bucket.cross_cloud[0].name
     # Exists in this project but is not granted: reading it must fail

@@ -43,7 +43,7 @@ run "off_by_default" {
       length(aws_s3_account_public_access_block.baseline) +
       length(aws_s3_bucket.cloudtrail) +
       length(aws_cloudtrail.baseline) +
-      length(aws_guardduty_detector.baseline) == 0
+      length(aws_guardduty_detector.eks) == 0
     )
     error_message = "Account baseline resources must not be created unless enable_account_baseline is true."
   }
@@ -62,6 +62,7 @@ run "on_creates_all_baseline_controls" {
 
   variables {
     enable_account_baseline = true
+    enable_s3_account_block = true
   }
 
   assert {
@@ -124,12 +125,12 @@ run "on_creates_all_baseline_controls" {
   }
 
   assert {
-    condition     = length(aws_guardduty_detector.baseline) == 1 && aws_guardduty_detector.baseline[0].enable == true
+    condition     = length(aws_guardduty_detector.eks) == 1 && aws_guardduty_detector.eks[0].enable == true
     error_message = "GuardDuty detector must be enabled when enable_account_baseline is true."
   }
 }
 
-run "guardduty_deduplicated_when_eks_runtime_enabled" {
+run "guardduty_keeps_its_address_when_eks_runtime_is_added" {
   command = plan
 
   variables {
@@ -138,7 +139,47 @@ run "guardduty_deduplicated_when_eks_runtime_enabled" {
   }
 
   assert {
-    condition     = length(aws_guardduty_detector.baseline) == 0 && length(aws_guardduty_detector.eks) == 1
-    error_message = "Exactly one GuardDuty detector per region may be created when both toggles are on."
+    condition     = length(aws_guardduty_detector.eks) == 1
+    error_message = "Both toggles must share one detector: replacing it deletes its findings."
+  }
+}
+
+run "audit_logs_survive_unless_deletion_is_allowed" {
+  command = plan
+
+  variables {
+    enable_account_baseline = true
+  }
+
+  assert {
+    condition     = aws_s3_bucket.cloudtrail[0].force_destroy == false
+    error_message = "Turning the baseline off must not delete the audit logs, in any environment."
+  }
+}
+
+run "audit_log_deletion_can_be_allowed" {
+  command = plan
+
+  variables {
+    enable_account_baseline  = true
+    allow_audit_log_deletion = true
+  }
+
+  assert {
+    condition     = aws_s3_bucket.cloudtrail[0].force_destroy == true
+    error_message = "A throwaway test account must be able to remove everything."
+  }
+}
+
+run "s3_account_block_is_its_own_decision" {
+  command = plan
+
+  variables {
+    enable_account_baseline = true
+  }
+
+  assert {
+    condition     = length(aws_s3_account_public_access_block.baseline) == 0
+    error_message = "It changes every bucket in the account, so logging must not bring it along."
   }
 }

@@ -65,6 +65,7 @@ resource "aws_iam_policy" "cross_cloud" {
         Condition = {
           StringEquals = {
             "kms:EncryptionContext:SecretARN" = aws_secretsmanager_secret.cross_cloud[0].arn
+            "kms:ViaService"                  = "secretsmanager.${data.aws_region.cross_cloud.name}.amazonaws.com"
           }
         }
       },

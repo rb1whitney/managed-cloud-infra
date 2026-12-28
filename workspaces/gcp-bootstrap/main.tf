@@ -1,5 +1,5 @@
 locals {
-  deployer_project_roles = toset([
+  deployer_project_roles = toset(concat([
     "roles/compute.networkAdmin",
     "roles/compute.securityAdmin",
     "roles/container.admin",
@@ -7,7 +7,6 @@ locals {
     "roles/cloudkms.admin",
     "roles/gkehub.admin",
     "roles/iam.serviceAccountAdmin",
-    "roles/iam.workloadIdentityPoolAdmin", # enable_cross_cloud
     "roles/serviceusage.serviceUsageAdmin",
     "roles/logging.configWriter",
     "roles/monitoring.editor",
@@ -15,7 +14,7 @@ locals {
     "roles/cloudsql.admin",
     "roles/servicenetworking.networksAdmin",
     "roles/storage.admin",
-  ])
+  ], var.enable_cross_cloud ? ["roles/iam.workloadIdentityPoolAdmin"] : []))
   bootstrap_apis = toset([
     "cloudresourcemanager.googleapis.com",
     "serviceusage.googleapis.com",
@@ -153,21 +152,23 @@ resource "google_service_account_iam_member" "ci_wif_impersonation" {
   member             = var.ci_wif_principal
 }
 
-# GKE nodes run as the project's default account, which Google gives Editor. DEPRIVILEGE strips every
-# role from it, not just Editor, so the narrow node roles must come after it or they are lost.
-locals {
-  node_roles = var.restrict_default_node_account ? toset([
-    "roles/container.defaultNodeServiceAccount",
-    "roles/artifactregistry.reader",
-  ]) : toset([])
-}
-
+# GKE nodes run as the project's default account, which Google gives Editor. The narrow roles are always
+# granted, so turning restrict_default_node_account off cannot leave nodes unable to pull images.
 resource "google_project_iam_member" "node_roles" {
-  for_each   = local.node_roles
+  for_each   = toset(["roles/container.defaultNodeServiceAccount", "roles/artifactregistry.reader"])
   project    = google_project.dev.project_id
   role       = each.key
   member     = "serviceAccount:${google_project.dev.number}-compute@developer.gserviceaccount.com"
-  depends_on = [google_project_default_service_accounts.no_editor]
+  depends_on = [google_project_service.bootstrap, google_project_default_service_accounts.no_editor]
+
+  lifecycle {
+    replace_triggered_by = [terraform_data.node_account_restricted]
+  }
+}
+
+# DEPRIVILEGE strips every role, these two included, so a change of the toggle has to grant them again
+resource "terraform_data" "node_account_restricted" {
+  input = var.restrict_default_node_account
 }
 
 resource "google_project_default_service_accounts" "no_editor" {

@@ -167,7 +167,19 @@ variable "enable_guardduty_eks_runtime" {
 }
 
 variable "enable_account_baseline" {
-  description = "Enable AWS account security baseline (S3 account public access block, multi-region CloudTrail, regional GuardDuty)"
+  description = "Enable AWS account security baseline (multi-region CloudTrail and regional GuardDuty)"
+  type        = bool
+  default     = false
+}
+
+variable "enable_s3_account_block" {
+  description = "Block public access to every S3 bucket in the account; turning it off again lifts that protection everywhere"
+  type        = bool
+  default     = false
+}
+
+variable "allow_audit_log_deletion" {
+  description = "Let Terraform delete the CloudTrail bucket with its logs; only for throwaway accounts"
   type        = bool
   default     = false
 }

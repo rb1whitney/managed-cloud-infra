@@ -109,8 +109,26 @@ variable "cross_cloud_eks_issuer" {
   }
 }
 
+variable "cross_cloud_egress_ips" {
+  description = "Outbound addresses of an existing network (network_id); leave empty when this workspace creates the network"
+  type        = list(string)
+  default     = []
+}
+
+variable "reserve_nat_ip" {
+  description = "Give outbound traffic one fixed address; changing this drops open outbound connections"
+  type        = bool
+  default     = false
+}
+
 variable "enable_binauthz_enforcement" {
   description = "Block every container image that is not on the allowlist in modules/gcp/binauthz.tf"
+  type        = bool
+  default     = false
+}
+
+variable "binauthz_dry_run" {
+  description = "Only log images that enable_binauthz_enforcement would block"
   type        = bool
   default     = false
 }

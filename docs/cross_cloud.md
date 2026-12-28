@@ -14,19 +14,25 @@ access to the other account, so neither cloud stores a key for the other.
 
 ## Turn it on
 
-A project bootstrapped before this feature needs `workspaces/gcp-bootstrap` applied again first, to give the deployer
-`roles/iam.workloadIdentityPoolAdmin`. **That apply also strips the default compute account**: read
-[Related hardening](#related-hardening) and check the plan before you approve it.
+Before the first apply, set `enable_cross_cloud = true` in `workspaces/gcp-bootstrap` too and apply it. That gives the
+deployer `roles/iam.workloadIdentityPoolAdmin`, which it does not have otherwise.
 
 1. The GKE issuer is known in advance:
    `https://container.googleapis.com/v1/projects/<project>/locations/<region>/clusters/<name>`.
    Set it with `enable_cross_cloud = true` in the AWS workspace and apply.
 2. Read `cross_cloud.oidc_issuer` from the AWS outputs, set it as `cross_cloud_eks_issuer` with
-   `enable_cross_cloud = true` in the GCP workspace, and apply. The deployer needs
-   `roles/iam.workloadIdentityPoolAdmin`, which `workspaces/gcp-bootstrap` grants.
+   `enable_cross_cloud = true` in the GCP workspace, and apply.
 
-A deleted identity pool keeps its name for 30 days. After a destroy, undelete it with
-`gcloud iam workload-identity-pools undelete` and import it before turning the toggle on again.
+**Outbound connections drop once.** The peer admits one fixed address, so the GCP network moves from automatic to
+reserved outbound addresses, and moves back when you turn the link off. To choose the moment, set `reserve_nat_ip = true`
+on its own during a quiet period and leave it on. With an existing network (`network_id`), list its outbound addresses in
+`cross_cloud_egress_ips`.
+
+If an apply stops because something already exists, import it instead of deleting it:
+
+- **AWS, "EntityAlreadyExists":** the account already trusts that GKE issuer. IAM allows one provider per issuer.
+- **GCP, identity pool:** a deleted pool keeps its name for 30 days. Run `gcloud iam workload-identity-pools undelete`,
+  then import it.
 
 ## Test it
 
@@ -54,23 +60,45 @@ run still fails.
 
 ## Related hardening
 
-| Toggle | Where | Effect |
-|---|---|---|
-| `enable_account_baseline` | AWS workspace | account-wide S3 public access block, CloudTrail, GuardDuty |
-| `enable_binauthz_enforcement` | GCP workspace | only images listed in `modules/gcp/binauthz.tf` may run |
-| `restrict_default_node_account` | `workspaces/gcp-bootstrap`, on by default | GKE nodes lose Editor and get only the node roles |
+All of these are off by default. Three of them act on the **whole account or project**, not only on this platform.
 
-`restrict_default_node_account` removes every role from the default compute account before granting the node roles. If
-other workloads in the project run as that account, give them their own account first. **Turning it off does not undo
-it:** the old roles stay gone and the node roles go too, so nodes can no longer pull images. To go back, grant the
-account its roles yourself, for example `roles/editor`, before you turn the toggle off.
+| Toggle | Where | Effect | Turning it off |
+|---|---|---|---|
+| `enable_account_baseline` | AWS workspace | CloudTrail in every region, GuardDuty in this one | logging stops; the log bucket stays |
+| `enable_s3_account_block` | AWS workspace | no bucket in the account can be public | buckets with public settings are public again |
+| `enable_binauthz_enforcement` | GCP workspace | only images listed in `modules/gcp/binauthz.tf` may run | every image may run; an older policy is not restored |
+| `restrict_default_node_account` | `workspaces/gcp-bootstrap` | the default compute account loses every role except the node roles | nothing comes back |
 
-`enable_binauthz_enforcement` blocks a pod the next time it starts, not when you apply, so a missing image can surface
-days later. Compare what runs now with the list first, and add the rest with `binauthz_extra_images`:
+**CloudTrail and GuardDuty.** The first copy of management events is free. If the account already has a trail, a second
+one is billed per event, so leave this off. GuardDuty is billed by usage after its trial. A region holds one detector:
+import an existing one as `aws_guardduty_detector.eks[0]`. Deleting the detector deletes its findings. Terraform refuses
+to delete a log bucket that holds logs; in a throwaway account, apply `allow_audit_log_deletion = true` before the
+destroy.
+
+**Public buckets.** List the ones you publish on purpose before you turn on `enable_s3_account_block`; it closes them.
+
+**Default compute account.** If other workloads in the project run as it, give them their own account first. To go back,
+grant the old role yourself, for example `roles/editor`. The node roles are always granted, so nodes keep working either
+way.
+
+**Image allowlist.** A project has one policy, and this replaces it. Save the old one, then start with a dry run:
 
 ```bash
+gcloud container binauthz policy export > binauthz-before.yaml   # restore with: policy import
 kubectl get pods -A -o jsonpath='{range .items[*].spec.containers[*]}{.image}{"\n"}{end}' | sort -u
 ```
 
-The platform images on the list were read from the pinned charts; enforcement has not yet been tested on a live cluster
-with every platform app running.
+1. Apply with `enable_binauthz_enforcement = true` and `binauthz_dry_run = true`. Nothing is blocked yet.
+2. Restart the workloads and read what would have been blocked in the audit log. A pod is checked when it starts, so a
+   missing image can otherwise surface days later.
+3. Add what is missing to `binauthz_extra_images`, then set `binauthz_dry_run = false`.
+
+## Before going live
+
+- [ ] Read both plans in full. Stop at any `destroy` or `replace` you cannot explain.
+- [ ] Run `bin/xcloud_mtls.py clusters` with both sides reachable. Mutual TLS from GKE to EKS has not been tested live yet,
+      because the test account could not create a load balancer.
+- [ ] Finish the image allowlist dry run with every platform app running.
+- [ ] Turn on `restrict_default_node_account`, unless something else needs that account's roles.
+- [ ] Set a budget alert in both accounts.
+- [ ] Keep the exported policy and the Terraform state where a second person can reach them.
