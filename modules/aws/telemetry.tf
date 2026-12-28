@@ -191,11 +191,3 @@ resource "aws_flow_log" "vpc" {
   iam_role_arn             = aws_iam_role.flow[0].arn
   max_aggregation_interval = 600
 }
-
-output "fluent_bit_role_arn" {
-  value = module.irsa_fluent_bit.role_arn
-}
-
-output "alerts_topic_arn" {
-  value = aws_sns_topic.alerts.arn
-}

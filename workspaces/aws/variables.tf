@@ -121,43 +121,51 @@ variable "cluster_size" {
 }
 
 variable "kubernetes_version" {
-  type    = string
-  default = "1.36"
+  description = "Kubernetes version of the EKS cluster"
+  type        = string
+  default     = "1.36"
 }
 
 variable "eks_endpoint_public_access" {
-  type    = bool
-  default = false
+  description = "Make the EKS API reachable from outside the VPC, limited to eks_endpoint_public_cidrs"
+  type        = bool
+  default     = false
 }
 
 variable "eks_endpoint_public_cidrs" {
-  type    = list(string)
-  default = []
+  description = "CIDRs allowed to reach the public EKS endpoint"
+  type        = list(string)
+  default     = []
 }
 
 variable "single_nat_gateway" {
-  type    = bool
-  default = false
+  description = "Share one NAT gateway between all zones: cheaper, but outbound traffic stops if its zone fails"
+  type        = bool
+  default     = false
 }
 
 variable "capacity_type" {
-  type    = string
-  default = "ON_DEMAND"
+  description = "How to buy the EKS nodes: ON_DEMAND, or SPOT for cheaper nodes AWS can take back"
+  type        = string
+  default     = "ON_DEMAND"
 }
 
 variable "cluster_log_types" {
-  type    = list(string)
-  default = ["audit", "authenticator"]
+  description = "EKS control plane log types to send to CloudWatch"
+  type        = list(string)
+  default     = ["audit", "authenticator"]
 }
 
 variable "log_retention_days" {
-  type    = number
-  default = 7
+  description = "Days CloudWatch keeps the logs"
+  type        = number
+  default     = 7
 }
 
 variable "flow_log_traffic_type" {
-  type    = string
-  default = "REJECT"
+  description = "Traffic the VPC flow logs record: ACCEPT, REJECT or ALL"
+  type        = string
+  default     = "REJECT"
 }
 
 variable "enable_cross_cloud" {

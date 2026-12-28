@@ -9,6 +9,7 @@
   `enable_s3_account_block` (AWS).
 - `restrict_default_node_account` in `workspaces/gcp-bootstrap` takes Editor away from the account GKE nodes run as.
 - CI runs the offline Terraform tests.
+- Every variable and output has a description and sits in `variables.tf` or `outputs.tf`; CI checks this with TFLint.
 
 ## [0.1.0] - 2026-06-07
 - Initial structural refactor.

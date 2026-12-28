@@ -59,15 +59,3 @@ resource "google_artifact_registry_repository_iam_member" "trivy_operator_ar_rea
   role       = "roles/artifactregistry.reader"
   member     = "serviceAccount:${module.wi_trivy_operator.email}"
 }
-
-output "openbao_wi_email" {
-  value = module.wi_openbao.email
-}
-
-output "external_secrets_wi_email" {
-  value = module.wi_external_secrets.email
-}
-
-output "trivy_operator_wi_email" {
-  value = module.wi_trivy_operator.email
-}

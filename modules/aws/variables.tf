@@ -1,34 +1,41 @@
 variable "project_name" {
-  type = string
+  description = "Name of the project, used as a prefix for resource names"
+  type        = string
 }
 
 variable "environment" {
-  type = string
+  description = "Environment name (dev, staging, prod)"
+  type        = string
 }
 
 variable "vpc_cidr" {
-  type    = string
-  default = "10.0.0.0/16"
+  description = "CIDR block for the VPC"
+  type        = string
+  default     = "10.0.0.0/16"
 }
 
 variable "subnet_ids" {
-  type    = list(string)
-  default = []
+  description = "Existing public subnets, used together with private_subnet_ids"
+  type        = list(string)
+  default     = []
 }
 
 variable "private_subnet_ids" {
-  type    = list(string)
-  default = []
+  description = "Existing private subnets for the EKS nodes; empty creates a VPC"
+  type        = list(string)
+  default     = []
 }
 
 variable "kubernetes_version" {
-  type    = string
-  default = "1.36"
+  description = "Kubernetes version of the EKS cluster"
+  type        = string
+  default     = "1.36"
 }
 
 variable "instance_types" {
-  type    = list(string)
-  default = []
+  description = "EC2 instance types for the EKS nodes; empty uses the types of cluster_size"
+  type        = list(string)
+  default     = []
 }
 
 variable "cluster_size" {
@@ -42,13 +49,15 @@ variable "cluster_size" {
 }
 
 variable "eks_endpoint_public_access" {
-  type    = bool
-  default = false
+  description = "Make the EKS API reachable from outside the VPC, limited to eks_endpoint_public_cidrs"
+  type        = bool
+  default     = false
 }
 
 variable "enable_ssm_bastion" {
-  type    = bool
-  default = true
+  description = "Enable SSM bastion for private EKS access"
+  type        = bool
+  default     = true
 }
 
 variable "eks_endpoint_public_cidrs" {
@@ -62,13 +71,15 @@ variable "eks_endpoint_public_cidrs" {
 }
 
 variable "single_nat_gateway" {
-  type    = bool
-  default = false
+  description = "Share one NAT gateway between all zones: cheaper, but outbound traffic stops if its zone fails"
+  type        = bool
+  default     = false
 }
 
 variable "capacity_type" {
-  type    = string
-  default = "ON_DEMAND"
+  description = "How to buy the EKS nodes: ON_DEMAND, or SPOT for cheaper nodes AWS can take back"
+  type        = string
+  default     = "ON_DEMAND"
   validation {
     condition     = contains(["ON_DEMAND", "SPOT"], var.capacity_type)
     error_message = "capacity_type must be ON_DEMAND or SPOT."
@@ -76,13 +87,15 @@ variable "capacity_type" {
 }
 
 variable "cluster_log_types" {
-  type    = list(string)
-  default = ["audit", "authenticator"]
+  description = "EKS control plane log types to send to CloudWatch"
+  type        = list(string)
+  default     = ["audit", "authenticator"]
 }
 
 variable "log_retention_days" {
-  type    = number
-  default = 7
+  description = "Days CloudWatch keeps the logs"
+  type        = number
+  default     = 7
 }
 
 variable "notification_email" {
@@ -92,8 +105,9 @@ variable "notification_email" {
 }
 
 variable "flow_log_traffic_type" {
-  type    = string
-  default = "REJECT"
+  description = "Traffic the VPC flow logs record: ACCEPT, REJECT or ALL"
+  type        = string
+  default     = "REJECT"
 }
 
 variable "route53_hosted_zone_id" {
@@ -117,4 +131,10 @@ variable "cross_cloud_gke_issuer" {
     condition     = var.cross_cloud_gke_issuer == "" || can(regex("^https://container\\.googleapis\\.com/v1/projects/[a-z0-9-]+/locations/[a-z0-9-]+/clusters/[a-z0-9-]+$", var.cross_cloud_gke_issuer))
     error_message = "cross_cloud_gke_issuer must be the issuer URL of one GKE cluster."
   }
+}
+
+variable "enable_karpenter" {
+  type        = bool
+  default     = false
+  description = "Enable Karpenter via EKS Blueprints Addons (disable during private-EKS bootstrap; enable post-SSM tunnel)"
 }
