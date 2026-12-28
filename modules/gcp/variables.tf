@@ -81,7 +81,7 @@ variable "enable_temporal_artifacts_bucket" {
 }
 
 variable "enable_temporal_binauthz_allowlist" {
-  description = "Required for testing AI Temporal workloads when Binary Authorization blocks temporalio/* images"
+  description = "Outbound HTTPS for Temporal workloads. Their images are allowed by allow_temporal_images in workspaces/gcp-bootstrap"
   type        = bool
   default     = false
 }
@@ -119,27 +119,4 @@ variable "reserve_nat_ip" {
   description = "Give outbound traffic one fixed address; changing this drops open outbound connections"
   type        = bool
   default     = false
-}
-
-variable "enable_binauthz_enforcement" {
-  description = "Block every container image that is not on the allowlist in modules/gcp/binauthz.tf"
-  type        = bool
-  default     = false
-}
-
-variable "binauthz_dry_run" {
-  description = "Only log images that enable_binauthz_enforcement would block"
-  type        = bool
-  default     = false
-}
-
-variable "binauthz_extra_images" {
-  description = "More image patterns to allow, such as ghcr.io/example/tool:*"
-  type        = list(string)
-  default     = []
-
-  validation {
-    condition     = alltrue([for p in var.binauthz_extra_images : can(regex("^[a-z0-9.-]+/([^*/]+/)*[^*/]+([:@/][*]{1,2})?$", p))])
-    error_message = "Name at least a registry and a repository; a wildcard may only follow the last :, @ or / after them."
-  }
 }

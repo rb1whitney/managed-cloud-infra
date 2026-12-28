@@ -10,4 +10,3 @@ eks_endpoint_public_access = true
 # eks_endpoint_public_cidrs is passed on the command line (your workstation /32)
 log_retention_days = 14
 flow_log_traffic_type        = "ALL"
-enable_guardduty_eks_runtime = true

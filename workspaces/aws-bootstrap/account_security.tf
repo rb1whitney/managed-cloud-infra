@@ -1,15 +1,16 @@
-# Account-level AWS security baseline:
+# Settings an AWS account has only one of. They live here, not in the cluster module, so that two clusters
+# never fight over them and destroying one cluster never switches them off for the rest.
 # - enable_account_baseline: multi-region CloudTrail with log file validation and private, encrypted, versioned
-#   S3 bucket, plus the regional GuardDuty detector in security.tf
+#   S3 bucket, plus GuardDuty in this region
+# - enable_guardduty_eks_runtime: GuardDuty also watches the EKS clusters in this region
 # - enable_s3_account_block: S3 Block Public Access for the whole account (all 4 settings)
 
-data "aws_caller_identity" "account_baseline" {}
-data "aws_region" "account_baseline" {}
-data "aws_partition" "account_baseline" {}
+data "aws_partition" "current" {}
 
 locals {
-  cloudtrail_name = "${var.project_name}-${var.environment}-baseline"
-  cloudtrail_arn  = "arn:${data.aws_partition.account_baseline.partition}:cloudtrail:${data.aws_region.account_baseline.name}:${data.aws_caller_identity.account_baseline.account_id}:trail/${local.cloudtrail_name}"
+  cloudtrail_name   = "${var.project_name}-baseline"
+  cloudtrail_bucket = "${var.project_name}-cloudtrail-${local.account_id}"
+  cloudtrail_arn    = "arn:${data.aws_partition.current.partition}:cloudtrail:${var.aws_region}:${local.account_id}:trail/${local.cloudtrail_name}"
 }
 
 resource "aws_s3_account_public_access_block" "baseline" {
@@ -24,7 +25,7 @@ resource "aws_s3_account_public_access_block" "baseline" {
 resource "aws_s3_bucket" "cloudtrail" {
   count = var.enable_account_baseline ? 1 : 0
 
-  bucket        = "${var.project_name}-${var.environment}-cloudtrail-${data.aws_caller_identity.account_baseline.account_id}"
+  bucket        = local.cloudtrail_bucket
   force_destroy = var.allow_audit_log_deletion
 }
 
@@ -126,7 +127,7 @@ resource "aws_s3_bucket_policy" "cloudtrail" {
         Effect    = "Allow"
         Principal = { Service = "cloudtrail.amazonaws.com" }
         Action    = "s3:PutObject"
-        Resource  = "${aws_s3_bucket.cloudtrail[0].arn}/AWSLogs/${data.aws_caller_identity.account_baseline.account_id}/*"
+        Resource  = "${aws_s3_bucket.cloudtrail[0].arn}/AWSLogs/${local.account_id}/*"
         Condition = {
           StringEquals = {
             "s3:x-amz-acl"  = "bucket-owner-full-control"
@@ -150,4 +151,31 @@ resource "aws_cloudtrail" "baseline" {
   enable_log_file_validation    = true
 
   depends_on = [aws_s3_bucket_policy.cloudtrail]
+}
+
+# Runtime threat detection for EKS (GuardDuty EKS Audit Logs + Runtime Monitoring)
+# A region holds one detector, and deleting it deletes its findings. Both toggles share this one so that
+# switching between them never replaces it.
+resource "aws_guardduty_detector" "main" {
+  count  = var.enable_guardduty_eks_runtime || var.enable_account_baseline ? 1 : 0
+  enable = true
+}
+
+resource "aws_guardduty_detector_feature" "eks_audit_logs" {
+  count       = var.enable_guardduty_eks_runtime ? 1 : 0
+  detector_id = aws_guardduty_detector.main[0].id
+  name        = "EKS_AUDIT_LOGS"
+  status      = "ENABLED"
+}
+
+resource "aws_guardduty_detector_feature" "eks_runtime_monitoring" {
+  count       = var.enable_guardduty_eks_runtime ? 1 : 0
+  detector_id = aws_guardduty_detector.main[0].id
+  name        = "EKS_RUNTIME_MONITORING"
+  status      = "ENABLED"
+
+  additional_configuration {
+    name   = "EKS_ADDON_MANAGEMENT"
+    status = "ENABLED"
+  }
 }

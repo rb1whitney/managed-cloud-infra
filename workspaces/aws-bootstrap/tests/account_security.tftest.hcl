@@ -1,38 +1,20 @@
-# Offline contract for the AWS account security baseline toggle. No AWS account is contacted.
+# Offline contract for the settings an account has only one of. No AWS account is contacted.
 
 mock_provider "aws" {
-  mock_data "aws_iam_session_context" {
-    defaults = { issuer_arn = "arn:aws:iam::111122223333:role/terraform-deployer" }
-  }
   mock_data "aws_caller_identity" {
-    defaults = {
-      account_id = "111122223333"
-      arn        = "arn:aws:sts::111122223333:assumed-role/terraform-deployer/session"
-    }
-  }
-  mock_data "aws_region" {
-    defaults = { name = "us-east-2" }
+    defaults = { account_id = "111122223333" }
   }
   mock_data "aws_partition" {
     defaults = { partition = "aws" }
   }
-  mock_data "aws_availability_zones" {
-    defaults = { names = ["us-east-2a", "us-east-2b", "us-east-2c"] }
-  }
-}
-
-mock_provider "tls" {
-  mock_data "tls_certificate" {
-    defaults = { certificates = [{ sha1_fingerprint = "0000000000000000000000000000000000000000" }] }
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
   }
 }
 
 variables {
-  project_name              = "three-service-mesh"
-  environment               = "dev"
-  single_nat_gateway        = true
-  eks_endpoint_public_cidrs = ["203.0.113.10/32"]
-  cluster_size              = "small"
+  developer_principal_arn = "arn:aws:iam::111122223333:user/dev"
+  notification_email      = "alerts@example.com"
 }
 
 run "off_by_default" {
@@ -43,7 +25,7 @@ run "off_by_default" {
       length(aws_s3_account_public_access_block.baseline) +
       length(aws_s3_bucket.cloudtrail) +
       length(aws_cloudtrail.baseline) +
-      length(aws_guardduty_detector.eks) == 0
+      length(aws_guardduty_detector.main) == 0
     )
     error_message = "Account baseline resources must not be created unless enable_account_baseline is true."
   }
@@ -56,7 +38,7 @@ run "on_creates_all_baseline_controls" {
     target          = aws_s3_bucket.cloudtrail
     override_during = plan
     values = {
-      arn = "arn:aws:s3:::three-service-mesh-dev-cloudtrail-111122223333"
+      arn = "arn:aws:s3:::three-service-mesh-cloudtrail-111122223333"
     }
   }
 
@@ -119,13 +101,13 @@ run "on_creates_all_baseline_controls" {
     condition = (
       strcontains(aws_s3_bucket_policy.cloudtrail[0].policy, "aws:SecureTransport") &&
       strcontains(aws_s3_bucket_policy.cloudtrail[0].policy, "aws:SourceArn") &&
-      strcontains(aws_s3_bucket_policy.cloudtrail[0].policy, "three-service-mesh-dev-baseline")
+      strcontains(aws_s3_bucket_policy.cloudtrail[0].policy, "three-service-mesh-baseline")
     )
     error_message = "CloudTrail bucket policy must enforce TLS-only and restrict writes via aws:SourceArn."
   }
 
   assert {
-    condition     = length(aws_guardduty_detector.eks) == 1 && aws_guardduty_detector.eks[0].enable == true
+    condition     = length(aws_guardduty_detector.main) == 1 && aws_guardduty_detector.main[0].enable == true
     error_message = "GuardDuty detector must be enabled when enable_account_baseline is true."
   }
 }
@@ -139,7 +121,7 @@ run "guardduty_keeps_its_address_when_eks_runtime_is_added" {
   }
 
   assert {
-    condition     = length(aws_guardduty_detector.eks) == 1
+    condition     = length(aws_guardduty_detector.main) == 1
     error_message = "Both toggles must share one detector: replacing it deletes its findings."
   }
 }
@@ -181,5 +163,53 @@ run "s3_account_block_is_its_own_decision" {
   assert {
     condition     = length(aws_s3_account_public_access_block.baseline) == 0
     error_message = "It changes every bucket in the account, so logging must not bring it along."
+  }
+}
+
+run "cluster_deployer_cannot_undo_them" {
+  command = plan
+
+  # Action lists may hold wildcards, so they are matched the way IAM matches them
+  assert {
+    condition = alltrue(flatten([
+      for policy in [data.aws_iam_policy_document.scoped_iam, data.aws_iam_policy_document.workload_boundary] : [
+        for action in [
+          "cloudtrail:StopLogging", "cloudtrail:DeleteTrail", "cloudtrail:PutEventSelectors",
+          "guardduty:DeleteDetector", "guardduty:UpdateDetector", "guardduty:CreateFilter", "guardduty:UpdateFilter",
+          "guardduty:ArchiveFindings", "guardduty:CreateIPSet", "s3:PutAccountPublicAccessBlock",
+          ] : anytrue([
+            for s in policy.statement : s.effect == "Deny" && anytrue([
+              for pattern in coalesce(s.actions, []) : can(regex("^${replace(pattern, "*", ".*")}$", action))
+            ])
+        ])
+      ]
+    ]))
+    error_message = "Neither the deployer nor a role it creates may switch off or blind logging, detection or the S3 block."
+  }
+  assert {
+    condition = alltrue([
+      for policy in [data.aws_iam_policy_document.scoped_iam, data.aws_iam_policy_document.workload_boundary] : anytrue([
+        for s in policy.statement : s.effect == "Deny" && toset(coalesce(s.not_actions, [])) == toset(["s3:Get*", "s3:List*"]) &&
+        contains(s.resources, "arn:aws:s3:::three-service-mesh-*cloudtrail-111122223333")
+      ])
+    ])
+    error_message = "They may read the audit logs and nothing else, whatever an earlier version named the bucket."
+  }
+  assert {
+    condition     = !anytrue([for arn in flatten([for s in data.aws_iam_policy_document.scoped_iam.statement : s.resources if s.sid == "ManageEksOidcProviders"]) : strcontains(arn, "container.googleapis.com")])
+    error_message = "Trusting GKE must be asked for."
+  }
+}
+
+run "cross_cloud_lets_the_deployer_trust_gke" {
+  command = plan
+
+  variables {
+    enable_cross_cloud = true
+  }
+
+  assert {
+    condition     = anytrue([for arn in flatten([for s in data.aws_iam_policy_document.scoped_iam.statement : s.resources if s.sid == "ManageEksOidcProviders"]) : arn == "arn:aws:iam::111122223333:oidc-provider/container.googleapis.com/*"])
+    error_message = "Without this, enable_cross_cloud in workspaces/aws is refused."
   }
 }

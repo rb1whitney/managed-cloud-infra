@@ -63,7 +63,7 @@ variable "enable_temporal_artifacts_bucket" {
   default     = false
 }
 variable "enable_temporal_binauthz_allowlist" {
-  description = "Required for testing AI Temporal workloads when Binary Authorization blocks temporalio/* images"
+  description = "Outbound HTTPS for Temporal workloads. Their images are allowed by allow_temporal_images in workspaces/gcp-bootstrap"
   type        = bool
   default     = false
 }
@@ -95,22 +95,4 @@ variable "reserve_nat_ip" {
   description = "Give outbound traffic one fixed address; changing this drops open outbound connections"
   type        = bool
   default     = false
-}
-
-variable "enable_binauthz_enforcement" {
-  description = "Block every container image that is not on the allowlist in modules/gcp/binauthz.tf"
-  type        = bool
-  default     = false
-}
-
-variable "binauthz_dry_run" {
-  description = "Only log images that enable_binauthz_enforcement would block"
-  type        = bool
-  default     = false
-}
-
-variable "binauthz_extra_images" {
-  description = "More image patterns to allow, such as ghcr.io/example/tool:*"
-  type        = list(string)
-  default     = []
 }

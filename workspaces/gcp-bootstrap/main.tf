@@ -10,7 +10,6 @@ locals {
     "roles/serviceusage.serviceUsageAdmin",
     "roles/logging.configWriter",
     "roles/monitoring.editor",
-    "roles/binaryauthorization.policyEditor",
     "roles/cloudsql.admin",
     "roles/servicenetworking.networksAdmin",
     "roles/storage.admin",
