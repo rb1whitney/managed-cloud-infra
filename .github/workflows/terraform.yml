@@ -9,6 +9,8 @@ permissions:
 env:
   TRIVY_VERSION: "0.76.2"
   TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
+  TFLINT_VERSION: "0.65.0"
+  TFLINT_SHA256: "d4c545ed2e29d6338604b586f34f544f380f70f243aa72f7b484713835eaec61"
 
 jobs:
   plan:
@@ -33,6 +35,27 @@ jobs:
             terraform -chdir="$dir" init -backend=false -input=false
             terraform -chdir="$dir" test
           done
+
+  layout:
+    name: Terraform layout and naming
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install TFLint ${{ env.TFLINT_VERSION }}
+        run: |
+          curl -sfL "https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}/tflint_linux_amd64.zip" -o /tmp/tflint.zip
+          echo "${TFLINT_SHA256}  /tmp/tflint.zip" | sha256sum -c -
+          unzip -q /tmp/tflint.zip tflint -d /usr/local/bin
+      # The other recommended rules still have older findings, such as unused variables in the workspaces
+      - name: Check file layout, names and descriptions
+        run: |
+          tflint --recursive --config="${GITHUB_WORKSPACE}/.tflint.hcl" \
+            --only=terraform_standard_module_structure \
+            --only=terraform_documented_variables \
+            --only=terraform_documented_outputs \
+            --only=terraform_naming_convention
 
   security-audit:
     name: Trivy Terraform Config Audit

@@ -125,7 +125,3 @@ resource "aws_instance" "ssm_bastion" {
 }
 
 # Bastion EC2 role is intentionally NOT granted EKS cluster-admin; use SSM port-forwarding with caller IAM identity.
-
-output "ssm_bastion_instance_id" {
-  value = var.enable_ssm_bastion ? aws_instance.ssm_bastion[0].id : ""
-}

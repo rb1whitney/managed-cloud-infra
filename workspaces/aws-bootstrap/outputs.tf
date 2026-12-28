@@ -1,11 +1,14 @@
 output "state_bucket_name" {
-  value = aws_s3_bucket.tfstate.id
+  description = "Bucket that holds the Terraform state"
+  value       = aws_s3_bucket.tfstate.id
 }
 
 output "deployer_role_arn" {
-  value = aws_iam_role.deployer.arn
+  description = "Role Terraform assumes to deploy the cluster workspaces"
+  value       = aws_iam_role.deployer.arn
 }
 
 output "aws_region" {
-  value = var.aws_region
+  description = "Region the bootstrap resources are in"
+  value       = var.aws_region
 }

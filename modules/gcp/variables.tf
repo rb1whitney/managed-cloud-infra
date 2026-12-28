@@ -1,27 +1,33 @@
 variable "project_name" {
-  type = string
+  description = "Name of the project, used as a prefix for resource names"
+  type        = string
 }
 
 variable "environment" {
-  type = string
+  description = "Environment name (dev, staging, prod)"
+  type        = string
 }
 
 variable "region" {
-  type = string
+  description = "GCP region"
+  type        = string
 }
 
 variable "project_id" {
-  type = string
+  description = "GCP project ID"
+  type        = string
 }
 
 variable "network_id" {
-  type    = string
-  default = ""
+  description = "Existing network for GKE; empty creates one"
+  type        = string
+  default     = ""
 }
 
 variable "subnetwork_id" {
-  type    = string
-  default = ""
+  description = "Existing subnetwork for GKE, used together with network_id"
+  type        = string
+  default     = ""
 }
 
 variable "kms_key_id" {
@@ -31,23 +37,27 @@ variable "kms_key_id" {
 }
 
 variable "subnet_cidr" {
-  type    = string
-  default = "10.20.0.0/24"
+  description = "CIDR block for the GCP subnet"
+  type        = string
+  default     = "10.20.0.0/24"
 }
 
 variable "pod_cidr" {
-  type    = string
-  default = "10.100.0.0/16"
+  description = "CIDR block for GKE pods"
+  type        = string
+  default     = "10.100.0.0/16"
 }
 
 variable "service_cidr" {
-  type    = string
-  default = "10.101.0.0/16"
+  description = "CIDR block for GKE services"
+  type        = string
+  default     = "10.101.0.0/16"
 }
 
 variable "deletion_protection" {
-  type    = bool
-  default = true
+  description = "Refuse to destroy the GKE cluster while this is true"
+  type        = bool
+  default     = true
 }
 
 variable "enable_private_endpoint" {

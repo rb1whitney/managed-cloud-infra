@@ -1,37 +1,46 @@
 output "cluster_name" {
-  value = module.gcp_infra.cluster_name
+  description = "Name of the cluster"
+  value       = module.gcp_infra.cluster_name
 }
 
 output "cluster_endpoint" {
-  value = module.gcp_infra.cluster_endpoint
+  description = "Address of the cluster API"
+  value       = module.gcp_infra.cluster_endpoint
 }
 
 output "artifact_registry_url" {
-  value = module.gcp_infra.artifact_registry_url
+  description = "Address to push and pull container images"
+  value       = module.gcp_infra.artifact_registry_url
 }
 
 output "external_secrets_wi_email" {
-  value = module.gcp_infra.external_secrets_wi_email
+  description = "Google service account that External Secrets uses through Workload Identity"
+  value       = module.gcp_infra.external_secrets_wi_email
 }
 
 output "temporal_cloudsql_connection_name" {
-  value = try(module.gcp_infra.temporal_cloudsql_connection_name, null)
+  description = "Cloud SQL connection name for Temporal; null if disabled"
+  value       = try(module.gcp_infra.temporal_cloudsql_connection_name, null)
 }
 
 output "temporal_cloudsql_private_ip" {
-  value = try(module.gcp_infra.temporal_cloudsql_private_ip, null)
+  description = "Private address of the Temporal database; null if disabled"
+  value       = try(module.gcp_infra.temporal_cloudsql_private_ip, null)
 }
 
 output "temporal_artifacts_bucket_name" {
-  value = try(module.gcp_infra.temporal_artifacts_bucket_name, null)
+  description = "Bucket for files shared by Temporal workers; null if disabled"
+  value       = try(module.gcp_infra.temporal_artifacts_bucket_name, null)
 }
 
 output "temporal_server_wi_email" {
-  value = try(module.gcp_infra.temporal_server_wi_email, null)
+  description = "Google service account that the Temporal server uses through Workload Identity; null if disabled"
+  value       = try(module.gcp_infra.temporal_server_wi_email, null)
 }
 
 output "temporal_worker_wi_email" {
-  value = try(module.gcp_infra.temporal_worker_wi_email, null)
+  description = "Google service account that the Temporal workers uses through Workload Identity; null if disabled"
+  value       = try(module.gcp_infra.temporal_worker_wi_email, null)
 }
 
 output "cross_cloud" {

@@ -1,48 +1,71 @@
-variable "project_name" { type = string }
-variable "environment" { type = string }
-variable "gcp_region" { type = string }
-variable "project_id" { type = string }
+variable "project_name" {
+  description = "Name of the project, used as a prefix for resource names"
+  type        = string
+}
+variable "environment" {
+  description = "Environment name (dev, staging, prod)"
+  type        = string
+}
+variable "gcp_region" {
+  description = "GCP region"
+  type        = string
+}
+variable "project_id" {
+  description = "GCP project ID"
+  type        = string
+}
 variable "network_id" {
-  type    = string
-  default = ""
+  description = "Existing network for GKE; empty creates one"
+  type        = string
+  default     = ""
 }
 variable "subnetwork_id" {
-  type    = string
-  default = ""
+  description = "Existing subnetwork for GKE, used together with network_id"
+  type        = string
+  default     = ""
 }
 variable "kms_key_id" {
-  type    = string
-  default = ""
+  description = "Optional KMS key ID for GKE database encryption (empty creates managed key)"
+  type        = string
+  default     = ""
 }
 variable "subnet_cidr" {
-  type    = string
-  default = "10.20.0.0/24"
+  description = "CIDR block for the GCP subnet"
+  type        = string
+  default     = "10.20.0.0/24"
 }
 variable "pod_cidr" {
-  type    = string
-  default = "10.100.0.0/16"
+  description = "CIDR block for GKE pods"
+  type        = string
+  default     = "10.100.0.0/16"
 }
 variable "service_cidr" {
-  type    = string
-  default = "10.101.0.0/16"
+  description = "CIDR block for GKE services"
+  type        = string
+  default     = "10.101.0.0/16"
 }
 variable "deletion_protection" {
-  type    = bool
-  default = true
+  description = "Refuse to destroy the GKE cluster while this is true"
+  type        = bool
+  default     = true
 }
 variable "enable_private_endpoint" {
-  type    = bool
-  default = false
+  description = "Disable public GKE control-plane endpoint (true for staging/prod via IAP/bastion)"
+  type        = bool
+  default     = false
 }
 variable "domain" {
-  type    = string
-  default = "local"
+  description = "Base domain for the cluster"
+  type        = string
+  default     = "local"
 }
 variable "enable_kubernetes_addons" {
-  type    = bool
-  default = false
+  description = "Install the shared add-ons with Terraform; needs access to the running cluster"
+  type        = bool
+  default     = false
 }
 variable "master_authorized_cidrs" {
+  description = "Authorized CIDRs for GKE control plane access"
   type = list(object({
     cidr_block   = string
     display_name = string

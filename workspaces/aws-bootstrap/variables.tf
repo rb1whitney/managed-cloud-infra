@@ -1,11 +1,13 @@
 variable "aws_region" {
-  type    = string
-  default = "us-east-2"
+  description = "AWS region for the state bucket and the deployer role"
+  type        = string
+  default     = "us-east-2"
 }
 
 variable "project_name" {
-  type    = string
-  default = "three-service-mesh"
+  description = "Name of the project, used as a prefix for resource names"
+  type        = string
+  default     = "three-service-mesh"
 }
 
 variable "developer_principal_arn" {
@@ -18,12 +20,14 @@ variable "developer_principal_arn" {
 }
 
 variable "notification_email" {
-  type = string
+  description = "Address that receives alerts"
+  type        = string
 }
 
 variable "monthly_budget_usd" {
-  type    = number
-  default = 50
+  description = "Monthly budget in USD; alerts are sent at fractions of it"
+  type        = number
+  default     = 50
 }
 
 variable "enable_guardduty_eks_runtime" {

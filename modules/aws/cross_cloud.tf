@@ -74,17 +74,4 @@ resource "aws_iam_policy" "cross_cloud" {
   })
 }
 
-output "cross_cloud" {
-  description = "What the GCP side and the cross-cloud test need to know about this account"
-  value = var.enable_cross_cloud ? {
-    region      = data.aws_region.cross_cloud.name
-    oidc_issuer = aws_eks_cluster.main.identity[0].oidc[0].issuer
-    egress_ips  = aws_eip.nat[*].public_ip
-    role_arn    = module.irsa_cross_cloud[0].role_arn
-    secret      = aws_secretsmanager_secret.cross_cloud[0].name
-    # Exists in this account but is not granted: reading it must fail
-    forbidden_secret = "${var.project_name}/${var.environment}/edge-gateway"
-  } : null
-}
-
 data "aws_region" "cross_cloud" {}

@@ -1,68 +1,90 @@
-variable "project_name" { type = string }
-variable "environment" { type = string }
+variable "project_name" {
+  description = "Name of the project, used as a prefix for resource names"
+  type        = string
+}
+variable "environment" {
+  description = "Environment name (dev, staging, prod)"
+  type        = string
+}
 variable "vpc_cidr" {
-  type    = string
-  default = "10.0.0.0/16"
+  description = "CIDR block for the VPC"
+  type        = string
+  default     = "10.0.0.0/16"
 }
 variable "subnet_ids" {
-  type    = list(string)
-  default = []
+  description = "Existing public subnets, used together with private_subnet_ids"
+  type        = list(string)
+  default     = []
 }
 variable "private_subnet_ids" {
-  type    = list(string)
-  default = []
+  description = "Existing private subnets for the EKS nodes; empty creates a VPC"
+  type        = list(string)
+  default     = []
 }
 variable "kubernetes_version" {
-  type    = string
-  default = "1.36"
+  description = "Kubernetes version of the EKS cluster"
+  type        = string
+  default     = "1.36"
 }
 variable "domain" {
-  type    = string
-  default = "local"
+  description = "Base domain for the cluster"
+  type        = string
+  default     = "local"
 }
 variable "eks_endpoint_public_access" {
-  type    = bool
-  default = false
+  description = "Make the EKS API reachable from outside the VPC, limited to eks_endpoint_public_cidrs"
+  type        = bool
+  default     = false
 }
 variable "enable_ssm_bastion" {
-  type    = bool
-  default = true
+  description = "Enable SSM bastion for private EKS access"
+  type        = bool
+  default     = true
 }
 variable "enable_kubernetes_addons" {
-  type    = bool
-  default = false
+  description = "Install the shared add-ons with Terraform; needs access to the running cluster"
+  type        = bool
+  default     = false
 }
 variable "cluster_size" {
-  type    = string
-  default = "small"
+  description = "T-shirt size for EKS node group (small, medium, large)"
+  type        = string
+  default     = "small"
 }
 variable "eks_endpoint_public_cidrs" {
-  type    = list(string)
-  default = []
+  description = "CIDRs allowed to reach the public EKS endpoint"
+  type        = list(string)
+  default     = []
 }
 variable "single_nat_gateway" {
-  type    = bool
-  default = false
+  description = "Share one NAT gateway between all zones: cheaper, but outbound traffic stops if its zone fails"
+  type        = bool
+  default     = false
 }
 variable "capacity_type" {
-  type    = string
-  default = "ON_DEMAND"
+  description = "How to buy the EKS nodes: ON_DEMAND, or SPOT for cheaper nodes AWS can take back"
+  type        = string
+  default     = "ON_DEMAND"
 }
 variable "cluster_log_types" {
-  type    = list(string)
-  default = ["audit", "authenticator"]
+  description = "EKS control plane log types to send to CloudWatch"
+  type        = list(string)
+  default     = ["audit", "authenticator"]
 }
 variable "log_retention_days" {
-  type    = number
-  default = 7
+  description = "Days CloudWatch keeps the logs"
+  type        = number
+  default     = 7
 }
 variable "notification_email" {
-  type    = string
-  default = ""
+  description = "Address that receives alerts"
+  type        = string
+  default     = ""
 }
 variable "flow_log_traffic_type" {
-  type    = string
-  default = "REJECT"
+  description = "Traffic the VPC flow logs record: ACCEPT, REJECT or ALL"
+  type        = string
+  default     = "REJECT"
 }
 variable "enable_cross_cloud" {
   description = "Connect to the GCP account: trust one GKE service account, without stored keys"
