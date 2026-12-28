@@ -17,10 +17,10 @@ GATEWAY_HOST="${requested_host:-${GATEWAY_HOST}}"
 store() {
   if [[ "${CLOUD}" == "aws" ]]; then
     aws secretsmanager put-secret-value --region "${REGION}" \
-      --secret-id "${SECRET_PREFIX}/gateway-tls" --secret-string file:///dev/stdin --query Name --output text
+      --secret-id "${STORE_PREFIX}/gateway-tls" --secret-string file:///dev/stdin --query Name --output text
     return
   fi
-  local name="${SECRET_PREFIX}-gateway-tls" verb=(create)
+  local name="${STORE_PREFIX}-gateway-tls" verb=(create)
   if gcloud secrets describe "${name}" --project="${PROJECT_ID}" </dev/null >/dev/null 2>&1; then
     verb=(versions add)
   fi

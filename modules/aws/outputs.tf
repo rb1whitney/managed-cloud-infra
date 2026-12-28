@@ -128,7 +128,7 @@ output "deployment" {
     cluster_name               = aws_eks_cluster.main.name
     vpc_id                     = local.create_vpc ? aws_vpc.main[0].id : ""
     registry                   = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.name}.amazonaws.com/${local.name}"
-    secret_prefix              = "${var.project_name}/${var.environment}"
+    store_prefix               = "${var.project_name}/${var.environment}"
     openbao_init_secret        = aws_secretsmanager_secret.openbao_init.name
     openbao_kms_key_id         = aws_kms_key.openbao.key_id
     log_group                  = aws_cloudwatch_log_group.application.name

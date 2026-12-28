@@ -18,7 +18,7 @@ def aws(environment="dev", components=("sizes/small", "postgres")):
     return {
         "cloud": "aws", "account_id": "111122223333", "project_name": "acme", "environment": environment,
         "region": "eu-west-1", "cluster_name": name, "vpc_id": "vpc-0abc",
-        "registry": f"111122223333.dkr.ecr.eu-west-1.amazonaws.com/{name}", "secret_prefix": f"acme/{environment}",
+        "registry": f"111122223333.dkr.ecr.eu-west-1.amazonaws.com/{name}", "store_prefix": f"acme/{environment}",
         "openbao_init_secret": f"acme-ops/{environment}/openbao-init", "openbao_kms_key_id": "1111-bao-key",
         "log_group": f"/aws/eks/{name}/application", "aws_lb_controller_role_arn": f"{role}-lbc",
         "external_secrets_role_arn": f"{role}-eso", "fluent_bit_role_arn": f"{role}-fb",
@@ -33,7 +33,7 @@ def gcp(environment="dev", components=("sizes/small",)):
     return {
         "cloud": "gcp", "project_id": "acme-project", "project_name": "acme", "environment": environment,
         "region": "europe-west1", "cluster_name": f"{name}-gke", "network_name": f"{name}-vpc",
-        "registry": f"europe-west1-docker.pkg.dev/acme-project/{name}-apps", "secret_prefix": name,
+        "registry": f"europe-west1-docker.pkg.dev/acme-project/{name}-apps", "store_prefix": name,
         "trust_domain": "acme-project.svc.id.goog",
         "external_secrets_email": f"{name}-eso-wi@acme-project.iam.gserviceaccount.com",
         "services": SERVICES, "image_tag": "v9.9.9", "app_components": list(components),

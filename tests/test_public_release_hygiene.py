@@ -32,7 +32,7 @@ def test_overlays_commit_example_values_only():
     for cloud in ("aws", "gcp"):
         path = MCI_ROOT / "gitops-platform/fleet/apps/overlays" / cloud / "deployment.yaml"
         data = yaml.safe_load(path.read_text(encoding="utf-8"))["data"]
-        assert data["secret_prefix"].startswith("example"), path
+        assert data["store_prefix"].startswith("example"), path
         assert data["registry"].startswith((f"{DOC_ACCOUNT_ID}.dkr.ecr.", "us-central1-docker.pkg.dev/example-project/")), path
 
 

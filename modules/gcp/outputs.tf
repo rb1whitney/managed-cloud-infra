@@ -83,7 +83,7 @@ output "deployment" {
     cluster_name           = google_container_cluster.autopilot_cluster.name
     network_name           = local.create_vpc ? google_compute_network.main[0].name : ""
     registry               = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.apps.repository_id}"
-    secret_prefix          = "${var.project_name}-${var.environment}"
+    store_prefix           = "${var.project_name}-${var.environment}"
     trust_domain           = "${var.project_id}.svc.id.goog"
     external_secrets_email = module.wi_external_secrets.email
   }

@@ -200,7 +200,7 @@ class Aws:
     """Secrets Manager. Terraform creates the empty secrets; this adds their values."""
 
     def __init__(self, runner, names, **_):
-        self.runner, self.prefix, self.region = runner, names["secret_prefix"], names["region"]
+        self.runner, self.prefix, self.region = runner, names["store_prefix"], names["region"]
 
     def name(self, secret):
         return f"{self.prefix}/{secret}"
@@ -224,7 +224,7 @@ class Gcp:
     """Secret Manager. The prefix is what modules/gcp/workload_roles.tf lets External Secrets read."""
 
     def __init__(self, runner, names, **_):
-        self.runner, self.prefix, self.project, self.known = runner, names["secret_prefix"], names["project_id"], set()
+        self.runner, self.prefix, self.project, self.known = runner, names["store_prefix"], names["project_id"], set()
 
     def name(self, secret):
         return f"{self.prefix}-{secret}"

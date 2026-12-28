@@ -372,7 +372,7 @@ MCI=projects/managed-cloud-infra
 ### 8.1 Questions to ask it
 ```bash
 Q="/usr/bin/python3 $SC/semantic_query.py --graph $MCI/graphify-out/aws-unified-${ENV}.json"
-$Q impact aws:secret/${SECRET_PREFIX}/edge-gateway       # who depends on this secret
+$Q impact aws:secret/${STORE_PREFIX}/edge-gateway       # who depends on this secret
 $Q impact aws:ecr-repository/${REGISTRY#*/}/edge-gateway
 $Q lineage "eks-cluster/${CLUSTER_NAME}" --depth 2 --mermaid       # diagram
 $Q query terraform-deployer

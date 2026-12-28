@@ -62,11 +62,11 @@ replacements:
         options:
           delimiter: ":"
           index: 1
-  # <service> becomes <secret_prefix>/<service>
+  # <service> becomes <store_prefix>/<service>
   - source:
       kind: ConfigMap
       name: deployment
-      fieldPath: data.secret_prefix
+      fieldPath: data.store_prefix
     targets:
       - select:
           kind: ExternalSecret

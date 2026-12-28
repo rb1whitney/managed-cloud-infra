@@ -9,5 +9,5 @@ metadata:
 data:
   registry: 111122223333.dkr.ecr.us-east-2.amazonaws.com/example-dev
   image_tag: v0.0.0
-  secret_prefix: example/dev
+  store_prefix: example/dev
   region: us-east-2

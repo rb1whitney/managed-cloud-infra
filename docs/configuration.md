@@ -13,7 +13,7 @@ tfvars -> terraform apply -> output "deployment" -> bin/deployment.py -> scripts
 
 ```bash
 python3 bin/deployment.py aws                  # every name, as shell exports
-python3 bin/deployment.py aws secret_prefix    # one value
+python3 bin/deployment.py aws store_prefix    # one value
 ```
 
 Set `ENV` to have the scripts refuse a Terraform state that is on another environment.

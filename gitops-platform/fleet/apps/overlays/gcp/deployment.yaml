@@ -9,6 +9,6 @@ metadata:
 data:
   registry: us-central1-docker.pkg.dev/example-project/example-dev-apps
   image_tag: v0.0.0
-  secret_prefix: example-dev
+  store_prefix: example-dev
   project_id: example-project
   trust_domain: example-project.svc.id.goog

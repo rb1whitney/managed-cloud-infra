@@ -204,7 +204,7 @@ run "names_follow_the_project_name" {
   assert {
     condition = (
       output.deployment.cluster_name == "acme-qa" &&
-      output.deployment.secret_prefix == "acme/qa" &&
+      output.deployment.store_prefix == "acme/qa" &&
       output.deployment.openbao_init_secret == "acme-ops/qa/openbao-init" &&
       output.deployment.log_group == "/aws/eks/acme-qa/application" &&
       endswith(output.deployment.registry, "/acme-qa")

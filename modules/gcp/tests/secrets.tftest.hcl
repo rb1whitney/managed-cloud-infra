@@ -31,7 +31,7 @@ run "names_follow_the_project_name" {
     condition = (
       output.deployment.cluster_name == "acme-qa-gke" &&
       output.deployment.network_name == "acme-qa-vpc" &&
-      output.deployment.secret_prefix == "acme-qa" &&
+      output.deployment.store_prefix == "acme-qa" &&
       output.deployment.registry == "us-central1-docker.pkg.dev/example-project/acme-qa-apps" &&
       output.deployment.trust_domain == "example-project.svc.id.goog"
     )

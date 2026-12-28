@@ -26,7 +26,7 @@ gcloud container clusters get-credentials "$CLUSTER_NAME" --region "$REGION" --p
 # Existing values are kept; the names carry the environment, which is all External Secrets may read
 python3 "${ROOT_DIR}/bin/generate_secrets.py" gcp \
   --only edge-gateway --only cloud-boot-app --only audit-service
-if ! gcloud secrets describe "${SECRET_PREFIX}-gateway-tls" --project "$PROJECT_ID" >/dev/null 2>&1; then
+if ! gcloud secrets describe "${STORE_PREFIX}-gateway-tls" --project "$PROJECT_ID" >/dev/null 2>&1; then
   "${ROOT_DIR}/bin/seed_gateway_cert.sh" gcp
 fi
 
