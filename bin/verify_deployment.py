@@ -3,9 +3,11 @@
 
 import argparse
 import base64
+import functools
 from dataclasses import dataclass
 import json
 import os
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -52,6 +54,7 @@ def default_http(
     url: str,
     body: dict | None = None,
     headers: dict[str, str] | None = None,
+    context: ssl.SSLContext | None = None,
 ) -> tuple[int, str]:
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req_headers: dict[str, str] = {}
@@ -61,7 +64,7 @@ def default_http(
         req_headers.update(headers)
     req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=5, context=context) as resp:
             return resp.status, resp.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode("utf-8", errors="replace")
@@ -91,6 +94,22 @@ PROBE_LABEL = "verify-deployment/probe"
 PLAINTEXT_PROBE = "verify-probe-plaintext"
 MESHED_PROBE = "verify-probe-meshed"
 DEFAULT_PROBE_IMAGE = "localhost:5000/audit-service:local"
+ISTIO_HELM_BUCKET = "istio-release.storage.googleapis.com"
+IMAGE_PULL_REASONS = ("ImagePullBackOff", "ErrImagePull", "InvalidImageName")
+ADMISSION_ERROR_MARKERS = (
+    "forbidden",
+    "admission",
+    "denied",
+    "binary authorization",
+    "podsecurity",
+    "webhook",
+    "gatekeeper",
+    "policy",
+)
+AUTOPILOT_PROBE_REQUESTS = {"cpu": "250m", "memory": "512Mi"}
+AUTOPILOT_PROBE_LIMITS = {"cpu": "500m", "memory": "1Gi"}
+LOCAL_PROBE_REQUESTS = {"cpu": "10m", "memory": "32Mi"}
+LOCAL_PROBE_LIMITS = {"cpu": "100m", "memory": "64Mi"}
 
 # Runs inside a probe pod. A failed TCP connect is reported separately from what happens to the
 # request, so a NetworkPolicy block can never pass for mTLS or AuthorizationPolicy enforcement.
@@ -131,7 +150,7 @@ print(json.dumps(result))
 """
 
 
-def _probe_manifest(name: str, namespace: str, image: str, injected: bool) -> dict:
+def _probe_manifest(name: str, namespace: str, image: str, injected: bool, env: str = "local") -> dict:
     # app=cloud-boot-app is what audit-service-netpol admits. It is also a Service selector, so the
     # always-failing readiness probe keeps the pod out of that Service's endpoints.
     labels = {"app": "cloud-boot-app", PROBE_LABEL: "true"}
@@ -139,20 +158,28 @@ def _probe_manifest(name: str, namespace: str, image: str, injected: bool) -> di
     if not injected:
         labels["sidecar.istio.io/inject"] = "false"
         annotations["sidecar.istio.io/inject"] = "false"
+    # GKE Autopilot may need to provision a node before starting the probe, so give the pod
+    # a longer lifetime and Autopilot-sized requests/limits on gcp.
+    lifetime = 900 if env == "gcp" else 600
+    resources = (
+        {"requests": AUTOPILOT_PROBE_REQUESTS, "limits": AUTOPILOT_PROBE_LIMITS}
+        if env == "gcp"
+        else {"requests": LOCAL_PROBE_REQUESTS, "limits": LOCAL_PROBE_LIMITS}
+    )
     return {
         "apiVersion": "v1",
         "kind": "Pod",
         "metadata": {"name": name, "namespace": namespace, "labels": labels, "annotations": annotations},
         "spec": {
             "restartPolicy": "Never",
-            "activeDeadlineSeconds": 600,
+            "activeDeadlineSeconds": lifetime,
             "automountServiceAccountToken": False,
             "securityContext": {"seccompProfile": {"type": "RuntimeDefault"}},
             "containers": [{
                 "name": "probe",
                 "image": image,
                 "imagePullPolicy": "IfNotPresent",
-                "command": ["python3", "-c", "import time; time.sleep(600)"],
+                "command": ["python3", "-c", f"import time; time.sleep({lifetime})"],
                 "readinessProbe": {"exec": {"command": ["false"]}},
                 "securityContext": {
                     "allowPrivilegeEscalation": False,
@@ -162,10 +189,15 @@ def _probe_manifest(name: str, namespace: str, image: str, injected: bool) -> di
                     "runAsGroup": 10001,
                     "capabilities": {"drop": ["ALL"]},
                 },
-                "resources": {"requests": {"cpu": "10m", "memory": "32Mi"}, "limits": {"cpu": "100m", "memory": "64Mi"}},
+                "resources": resources,
             }],
         },
     }
+
+
+def _is_admission_error(message: str) -> bool:
+    lowered = message.lower()
+    return any(marker in lowered for marker in ADMISSION_ERROR_MARKERS)
 
 
 def _delete_probe(name: str, namespace: str, kubectl_fn: Callable[[list[str]], str]) -> None:
@@ -179,21 +211,55 @@ def _wait_for_probe(
     kubectl_fn: Callable[[list[str]], str],
     attempts: int = 60,
 ) -> None:
-    # The pod never becomes Ready by design, so wait on the individual containers instead
+    # The pod never becomes Ready by design, so wait on the individual containers instead.
+    last_status: dict = {}
+    last_every: list[dict] = []
     for _ in range(attempts):
         pod = json.loads(kubectl_fn(["get", "pod", name, "-n", namespace, "-o", "json"]))
         status = pod.get("status", {})
+        last_status = status
         containers = status.get("containerStatuses", [])
         every = [*containers, *status.get("initContainerStatuses", [])]
+        last_every = every
         has_proxy = any(c.get("name") == "istio-proxy" for c in every)
         if not injected and has_proxy:
             raise VerificationError(f"probe/{name}: sidecar was injected, plaintext result would be meaningless")
+        for c in every:
+            waiting = c.get("state", {}).get("waiting", {})
+            reason = waiting.get("reason", "")
+            if reason in IMAGE_PULL_REASONS:
+                detail = waiting.get("message", "")
+                raise VerificationError(
+                    f"probe/{name}: image pull failed ({reason}) for container {c.get('name')}: {detail}"
+                )
         running = any(c.get("name") == "probe" and "running" in c.get("state", {}) for c in containers)
         proxy_ready = any(c.get("name") == "istio-proxy" and c.get("ready") is True for c in every)
         if running and (proxy_ready or not injected):
             return
         time.sleep(1)
-    raise VerificationError(f"probe/{name}: containers did not start within {attempts}s")
+
+    # Only report Unschedulable after timeout: GKE Autopilot may transiently set it while scaling up.
+    for cond in last_status.get("conditions", []):
+        if cond.get("type") == "PodScheduled" and cond.get("status") == "False" and cond.get("reason") == "Unschedulable":
+            raise VerificationError(
+                f"probe/{name}: pod remained Unschedulable after {attempts}s: {cond.get('message', '')}"
+            )
+    if injected and not any(c.get("name") == "istio-proxy" for c in last_every):
+        raise VerificationError(
+            f"probe/{name}: missing sidecar (istio-proxy) after {attempts}s "
+            f"(phase={last_status.get('phase', 'Unknown')})"
+        )
+    if injected:
+        proxy_statuses = [c for c in last_every if c.get("name") == "istio-proxy"]
+        if proxy_statuses and not any(c.get("ready") is True for c in proxy_statuses):
+            state = proxy_statuses[0].get("state", {})
+            raise VerificationError(
+                f"probe/{name}: istio-proxy sidecar did not become ready within {attempts}s (state={state})"
+            )
+    raise VerificationError(
+        f"probe/{name}: containers did not start within {attempts}s "
+        f"(phase={last_status.get('phase', 'Unknown')})"
+    )
 
 
 def _run_probe(
@@ -202,14 +268,23 @@ def _run_probe(
     image: str,
     injected: bool,
     kubectl_fn: Callable[[list[str]], str],
+    env: str = "local",
 ) -> dict:
+    attempts = 300 if env == "gcp" else 60
     _delete_probe(name, namespace, kubectl_fn)
     try:
         with tempfile.NamedTemporaryFile("w", suffix=".json") as manifest:
-            json.dump(_probe_manifest(name, namespace, image, injected), manifest)
+            json.dump(_probe_manifest(name, namespace, image, injected, env=env), manifest)
             manifest.flush()
-            kubectl_fn(["create", "-f", manifest.name, "-n", namespace])
-        _wait_for_probe(name, namespace, injected, kubectl_fn)
+            try:
+                kubectl_fn(["create", "-f", manifest.name, "-n", namespace])
+            except VerificationError as exc:
+                if _is_admission_error(str(exc)):
+                    raise VerificationError(
+                        f"probe/{name}: admission denied while creating probe pod: {exc}"
+                    ) from exc
+                raise
+        _wait_for_probe(name, namespace, injected, kubectl_fn, attempts=attempts)
         raw = kubectl_fn(["exec", name, "-n", namespace, "-c", "probe", "--", "python3", "-c", PROBE_SCRIPT])
         try:
             return json.loads(raw)
@@ -223,18 +298,70 @@ def _run_probe(
             print(f"[WARN] probe cleanup failed: {exc}", file=sys.stderr)
 
 
-def _probe_image(namespace: str, kubectl_fn: Callable[[list[str]], str]) -> str:
+def _probe_image(namespace: str, kubectl_fn: Callable[[list[str]], str], env: str = "local") -> str:
     pods = json.loads(kubectl_fn(["get", "pods", "-n", namespace, "-l", "app=audit-service", "-o", "json"]))
     for pod in pods.get("items", []):
         for container in pod.get("spec", {}).get("containers", []):
             if container.get("name") == "audit-service" and container.get("image"):
                 return container["image"]
+    if env == "gcp":
+        raise VerificationError(
+            "negative/probe-image: no deployed audit-service image found in gcp; refusing localhost fallback"
+        )
     return DEFAULT_PROBE_IMAGE
+
+
+def _diagnose_missing_gateway(kubectl_fn: Callable[[list[str]], str], orig_exc: VerificationError) -> str:
+    base = f"platform/istio-system/istio-gateway: {orig_exc}"
+    try:
+        app_obj = json.loads(kubectl_fn(["get", "application", "istio-gateway", "-n", "argocd", "-o", "json"]))
+    except VerificationError as app_exc:
+        return f"{base}; could not inspect argocd application/istio-gateway: {app_exc}"
+
+    status = app_obj.get("status", {})
+    messages: list[str] = []
+    for cond in status.get("conditions", []):
+        msg = cond.get("message", "")
+        if msg:
+            messages.append(msg)
+    op_msg = status.get("operationState", {}).get("message", "")
+    if op_msg:
+        messages.append(op_msg)
+
+    argo_err = "; ".join(messages).strip()
+    if not argo_err:
+        return base
+    detail = f"{base}; argocd application/istio-gateway: {argo_err}"
+    # Only blame the broken Istio Helm bucket when the ArgoCD error itself names it.
+    if ISTIO_HELM_BUCKET in argo_err:
+        detail += f" (blocked by Helm chart repository {ISTIO_HELM_BUCKET})"
+    return detail
+
+
+def gateway_http(
+    env: str,
+    gateway_url: str | None,
+    kubectl_fn: Callable[[list[str]], str],
+    http_fn: Callable[..., tuple[int, str]],
+) -> Callable[..., tuple[int, str]]:
+    """The GCP gateway redirects HTTP to HTTPS, so trust exactly the certificate it was given."""
+    if env != "gcp" or http_fn is not default_http or (gateway_url or "https://").startswith("http://"):
+        return http_fn
+    # Only the certificate: the private key stays in the cluster
+    encoded = kubectl_fn(["get", "secret", "gateway-tls", "-n", "istio-system", "-o", r"jsonpath={.data.tls\.crt}"])
+    if not encoded.strip():
+        raise VerificationError("e2e/tls: secret istio-system/gateway-tls has no tls.crt")
+    context = ssl.create_default_context(cadata=base64.b64decode(encoded).decode())
+    # Called by address, so there is no name to check; the pinned certificate identifies the gateway
+    context.check_hostname = False
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    return functools.partial(http_fn, context=context)
 
 
 def resolve_gateway_url(
     kubectl_fn: Callable[[list[str]], str],
     http_fn: Callable[[str, str, dict | None], tuple[int, str]],
+    scheme: str = "http",
 ) -> tuple[str, subprocess.Popen | None]:
     svc = json.loads(kubectl_fn(["get", "svc", "istio-gateway", "-n", "istio-system", "-o", "json"]))
     ingress = svc.get("status", {}).get("loadBalancer", {}).get("ingress", [])
@@ -242,18 +369,19 @@ def resolve_gateway_url(
         host = ingress[0].get("ip") or ingress[0].get("hostname")
         if host:
             try:
-                code, _ = http_fn("GET", f"http://{host}/healthz", None)
+                code, _ = http_fn("GET", f"{scheme}://{host}/healthz", None)
                 if code == 200:
-                    return f"http://{host}", None
+                    return f"{scheme}://{host}", None
             except VerificationError:
                 pass
+    port = 443 if scheme == "https" else 80
     pf = subprocess.Popen(
-        ["kubectl", "port-forward", "-n", "istio-system", "svc/istio-gateway", "18080:80"],
+        ["kubectl", "port-forward", "-n", "istio-system", "svc/istio-gateway", f"18080:{port}"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
     time.sleep(2)
-    return "http://127.0.0.1:18080", pf
+    return f"{scheme}://127.0.0.1:18080", pf
 
 
 def _resolve_edge_api_key(
@@ -302,7 +430,12 @@ def run_verification(
         deployments.insert(0, ("istio-system", "istiod"))
 
     for ns, dep in deployments:
-        obj = json.loads(kubectl_fn(["get", "deploy", dep, "-n", ns, "-o", "json"]))
+        try:
+            obj = json.loads(kubectl_fn(["get", "deploy", dep, "-n", ns, "-o", "json"]))
+        except VerificationError as exc:
+            if env == "gcp" and dep == "istio-gateway" and "NotFound" in str(exc):
+                raise VerificationError(_diagnose_missing_gateway(kubectl_fn, exc)) from exc
+            raise
         avail = obj.get("status", {}).get("availableReplicas", 0)
         record(f"platform/{ns}/{dep}", avail >= 1, f"availableReplicas={avail}")
 
@@ -374,8 +507,9 @@ def run_verification(
     pf_proc = None
     try:
         url = gateway_url
+        http_fn = gateway_http(env, gateway_url, kubectl_fn, http_fn)
         if not url:
-            url, pf_proc = resolve_gateway_url(kubectl_fn, http_fn)
+            url, pf_proc = resolve_gateway_url(kubectl_fn, http_fn, "https" if env == "gcp" else "http")
 
         code, _ = http_fn("GET", f"{url}/healthz", None)
         record("e2e/healthz", code == 200, f"status={code}")
@@ -419,10 +553,10 @@ def run_verification(
             pf_proc.terminate()
 
     # 7. Negative probes: prove mTLS and L7 authorization are enforced, not just configured
-    if env == "local":
-        image = _probe_image(namespace, kubectl_fn)
+    if env in ("local", "gcp"):
+        image = _probe_image(namespace, kubectl_fn, env=env)
 
-        plain = _run_probe(PLAINTEXT_PROBE, namespace, image, False, kubectl_fn)
+        plain = _run_probe(PLAINTEXT_PROBE, namespace, image, False, kubectl_fn, env=env)
         record(
             "negative/plaintext-reachability",
             plain.get("tcp") is True,
@@ -434,7 +568,7 @@ def run_verification(
             f"expected the mTLS listener to drop a plaintext request: {plain}",
         )
 
-        meshed = _run_probe(MESHED_PROBE, namespace, image, True, kubectl_fn)
+        meshed = _run_probe(MESHED_PROBE, namespace, image, True, kubectl_fn, env=env)
         record(
             "negative/unauthorized-identity-403",
             meshed.get("status") == 403 and "RBAC: access denied" in meshed.get("body", ""),
@@ -467,6 +601,8 @@ def main() -> int:
 
     for r in results:
         print(f"[PASS] {r.name} ({r.detail})")
+    if args.env == "aws":
+        print("[SKIP] negative probes (plaintext and wrong-identity refusals are not tested on aws)")
     print(f"=== ALL {len(results)} POST-DEPLOYMENT CHECKS PASSED ===")
     return 0
 

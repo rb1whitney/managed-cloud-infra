@@ -1,4 +1,4 @@
-# Certificate for the HTTPS listener; seeded into GCP Secret Manager
+# Certificate for the HTTPS listener; seeded into GCP Secret Manager by bin/seed_gateway_cert.sh
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -17,9 +17,9 @@ spec:
   data:
     - secretKey: tls.crt
       remoteRef:
-        key: gateway-tls
+        key: three-service-mesh-staging-gateway-tls
         property: crt
     - secretKey: tls.key
       remoteRef:
-        key: gateway-tls
+        key: three-service-mesh-staging-gateway-tls
         property: key

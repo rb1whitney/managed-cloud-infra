@@ -220,28 +220,33 @@ class Aws:
 
 
 class Gcp:
-    """Secret Manager."""
+    """Secret Manager. The prefix is what modules/gcp/workload_roles.tf lets External Secrets read."""
 
-    def __init__(self, runner, project, **_):
+    def __init__(self, runner, env, project, **_):
         if not project:
             raise ConfigError("--project is required for gcp")
-        self.runner, self.project, self.known = runner, project, set()
+        self.runner, self.env, self.project, self.known = runner, env, project, set()
+
+    def name(self, secret):
+        return f"{PROJECT}-{self.env}-{secret}"
 
     def read(self, secret):
+        name = self.name(secret)
         listed = checked(self.runner, ["gcloud", "secrets", "list", f"--project={self.project}",
-                                       f"--filter=name~/{secret}$", "--format=value(name)"])
+                                       f"--filter=name~/{name}$", "--format=value(name)"])
         if not listed.strip():
             return None
         self.known.add(secret)
-        versions = checked(self.runner, ["gcloud", "secrets", "versions", "list", secret, f"--project={self.project}",
+        versions = checked(self.runner, ["gcloud", "secrets", "versions", "list", name, f"--project={self.project}",
                                          "--filter=state=enabled", "--format=value(name)"])
         if not versions.strip():
             return None
         return parsed(secret, checked(self.runner, ["gcloud", "secrets", "versions", "access", "latest",
-                                                    f"--secret={secret}", f"--project={self.project}"]))
+                                                    f"--secret={name}", f"--project={self.project}"]))
 
     def write(self, secret, values, exists):
-        verb = ["versions", "add", secret] if secret in self.known else ["create", secret]
+        name = self.name(secret)
+        verb = ["versions", "add", name] if secret in self.known else ["create", name]
         checked(self.runner, ["gcloud", "secrets", *verb, f"--project={self.project}", "--data-file=-"],
                 json.dumps(values))
 
@@ -344,7 +349,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("target", nargs="?", choices=sorted(STORES), help="where the application secrets are stored")
     parser.add_argument("--sample", metavar="RULE", help="print a throwaway example of a rule; stores nothing")
-    parser.add_argument("--env", default="dev", help="environment in the AWS secret name (default: dev)")
+    parser.add_argument("--env", default="dev", help="environment in the AWS or GCP secret name (default: dev)")
     parser.add_argument("--project", help="GCP project ID")
     parser.add_argument("--only", action="append", metavar="SECRET", help="limit to this secret (repeatable)")
     parser.add_argument("--rotate", action="append", metavar="SECRET", help="replace this secret's value (repeatable)")

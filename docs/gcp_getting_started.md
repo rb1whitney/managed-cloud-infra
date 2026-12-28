@@ -135,6 +135,8 @@ export GKE_CLUSTER_ENDPOINT="https://$(terraform -chdir=workspaces/gcp output -r
 # Seed GCP Secret Manager values before ESO syncs Wave -1 (rules: config/secrets.json)
 python3 bin/generate_secrets.py gcp --project "${GCP_PROJECT_ID}" \
   --only edge-gateway --only cloud-boot-app --only audit-service
+# Self-signed gateway certificate, valid for 30 days: run this again to renew it
+ENV=dev ./bin/seed_gateway_cert.sh gcp
 
 # Install gke-gcloud-auth-plugin and isolate KUBECONFIG from on-prem /etc/rancher/k3s/k3s.yaml
 gcloud components install gke-gcloud-auth-plugin --quiet
@@ -151,7 +153,7 @@ helm template gitops-platform ./gitops-platform -f ./gitops-platform/values.yaml
 gcloud container fleet mesh describe --project "${GCP_PROJECT_ID}"  # wait until controlPlaneManagement & dataPlaneManagement = ACTIVE
 kubectl rollout status deployment/external-secrets-webhook -n external-secrets --timeout=180s
 kubectl annotate sa external-secrets -n external-secrets \
-  iam.gke.io/gcp-service-account="three-service-mesh-eso-wi@${GCP_PROJECT_ID}.iam.gserviceaccount.com" --overwrite
+  iam.gke.io/gcp-service-account="$(terraform -chdir=workspaces/gcp output -raw external_secrets_wi_email)" --overwrite
 kubectl rollout restart deployment/external-secrets -n external-secrets
 kubectl apply -k gitops-platform/fleet/apps/overlays/gcp
 ```
@@ -164,19 +166,26 @@ Verify Cloud Service Mesh (`asm-managed`), ESO secret sync, pod readiness (`2/2`
 python3 .agent/skills/skill-gcp-troubleshooting/scripts/check_gke_cluster_health.py \
   --project "${GCP_PROJECT_ID}" --kubeconfig "${KUBECONFIG}"
 
-# 2. Full 19-point platform + STRICT mTLS + live E2E HTTP suite (/healthz, signed POST /api/events, /api/overview)
+# 2. Full platform + STRICT mTLS + live E2E HTTPS suite (/healthz, signed POST /api/events, /api/overview)
 python3 bin/verify_deployment.py gcp
 
 # 3. Direct LoadBalancer smoke test
 export GW_IP=$(kubectl get svc istio-gateway -n istio-system -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-curl -fsS "http://${GW_IP}/healthz"
+kubectl get secret gateway-tls -n istio-system -o jsonpath='{.data.tls\.crt}' | base64 -d > gateway.crt
+# The certificate names no address, so tell curl which name to check: port 80 only redirects to HTTPS
+GW_NAME=$(openssl x509 -in gateway.crt -noout -subject -nameopt multiline | sed -n 's/ *commonName *= //p')
+curl -fsS --cacert gateway.crt --resolve "${GW_NAME}:443:${GW_IP}" "https://${GW_NAME}/healthz"
 ```
-Expected `verify_deployment.py gcp` coverage (`19/19 PASS`):
+Expected `verify_deployment.py gcp` coverage (`22/22 PASS`):
 - `platform/istio-system/istiod-asm-managed` (`webhooks=2`), `istio-gateway` (`availableReplicas=1`), `external-secrets` (`availableReplicas=1`)
 - `namespace/cloud-boot-app` (`istio.io/rev=asm-managed`), `istio/strict-mtls` (`STRICT`), `istio/authorization-policy` (`<project>.svc.id.goog` principals)
 - All 3 pods (`edge-gateway`, `cloud-boot-app`, `audit-service`) `app_ready=True, istio-proxy_ready=True`
-- `ClusterSecretStore/gcp-secret-manager` + 3 `ExternalSecret`s `Ready=True`
+- `ClusterSecretStore/gcp-secret-manager` + 4 `ExternalSecret`s `Ready=True`
 - Live E2E through `istio-gateway` LB: `GET /healthz` (`200`), HMAC-signed `POST /api/events` (`201`), `GET /api/overview` (`200`, `secret_loaded=True, cloud_boot_ok=True`)
+- Negative enforcement probes (using the deployed `audit-service` image with Autopilot-sized requests and a 300s startup wait): `negative/plaintext-reachability` (TCP connects), `negative/plaintext-rejected` (dropped by STRICT mTLS), `negative/unauthorized-identity-403` (HTTP `403` with `RBAC: access denied`)
+
+> [!NOTE]
+> **Unverified without a live GKE Autopilot cluster**: Cloud Service Mesh (`asm-managed`) sidecar injection into probe pods, whether the managed sidecar reaches its control plane through the namespace default-deny egress policy, Autopilot/Binary Authorization admission of the probe pod, and real mTLS reset / `403` responses.
 
 View Golden Signals, ESO errors, and Autopilot CPU/memory sizing in the GCP Console under **Monitoring -> Dashboards -> `three-service-mesh-dev Mesh & Autopilot Overview`**.
 
@@ -207,6 +216,7 @@ terraform -chdir=workspaces/gcp destroy \
 - **`Quota exceeded` for in-use IP addresses**: Confirm `workspaces/gcp` is destroyed from prior sessions or request a regional IP quota increase in `us-central1`.
 - **Autopilot blocks `istio-init` or `istio-cni`**: Use Google-managed Cloud Service Mesh (`values-gcp.yaml` disables self-hosted `istio-base`/`istio-cni`/`istiod`, and `overlays/gcp` sets `istio.io/rev: asm-managed` + `<project>.svc.id.goog` `AuthorizationPolicy` principals).
 - **Gateway returns `503 Service Unavailable` under ASM `STRICT` mTLS**: Verify `AuthorizationPolicy` principals use `<GCP_PROJECT_ID>.svc.id.goog/ns/.../sa/...` instead of `cluster.local/ns/.../sa/...`, and wait ~60s for Traffic Director xDS propagation.
+- **`istio-gateway` missing on fresh GCP bootstrap (`istio-release.storage.googleapis.com` broken)**: `values-gcp.yaml` disables `istio-base`, `istio-cni`, and `istiod`, but `istio-gateway` still inherits `https://istio-release.storage.googleapis.com/charts` from `gitops-platform/values.yaml`. `bin/verify_deployment.py gcp` inspects the `istio-gateway` ArgoCD Application error when the Deployment is missing and reports this repository only when the Application error names it.
 - **`istio-gateway` `ImagePullBackOff` on `docker.io/library/auto:latest`**: `istio-gateway` started before `istiod` webhook was ready to rewrite `image: auto`. Once `istiod` is `Running`, run `kubectl delete pod -n istio-system -l istio=gateway`.
 - **`Unable to create private file [/etc/rancher/k3s/k3s.yaml]`**: Export an isolated `KUBECONFIG="${HOME}/.kube/gke-dev.yaml"` before running `get-credentials`.
 - **`podman build` `cannot allocate memory` on `COPY .`**: Add `**/.terraform` to `.dockerignore` so multi-hundred-MB Terraform provider binaries are excluded from the build context.
