@@ -7,5 +7,4 @@ resources:
 
 components:
   - ../../components/sizes/small
-  - ../../components/postgres
   - ../../clouds/aws

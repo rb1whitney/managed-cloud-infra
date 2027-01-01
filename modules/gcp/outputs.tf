@@ -86,5 +86,8 @@ output "deployment" {
     store_prefix           = "${var.project_name}-${var.environment}"
     trust_domain           = "${var.project_id}.svc.id.goog"
     external_secrets_email = module.wi_external_secrets.email
+    database_host          = google_sql_database_instance.app.private_ip_address
+    database_cidr          = "${google_sql_database_instance.app.private_ip_address}/32"
+    database_instance      = google_sql_database_instance.app.name
   }
 }

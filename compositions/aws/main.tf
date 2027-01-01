@@ -3,6 +3,7 @@ module "aws_infra" {
   project_name               = var.project_name
   services                   = var.services
   environment                = var.environment
+  database                   = var.database
   vpc_cidr                   = var.vpc_cidr
   subnet_ids                 = var.subnet_ids
   private_subnet_ids         = var.private_subnet_ids

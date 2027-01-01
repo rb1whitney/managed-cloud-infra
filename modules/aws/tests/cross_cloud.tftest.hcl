@@ -19,6 +19,12 @@ mock_provider "tls" {
 }
 
 variables {
+  database = {
+    instance_type       = "db.t4g.micro"
+    high_availability   = false
+    backup_days         = 1
+    deletion_protection = false
+  }
   services                  = ["edge-gateway", "cloud-boot-app", "audit-service"]
   project_name              = "three-service-mesh"
   environment               = "dev"

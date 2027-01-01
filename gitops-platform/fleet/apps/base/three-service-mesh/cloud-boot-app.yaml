@@ -36,9 +36,14 @@ spec:
               containerPort: 8090
           env:
             - name: SPRING_PROFILES_ACTIVE
-              value: "h2,dev"
-            - name: SPRING_JPA_HIBERNATE_DDL_AUTO
-              value: "update"
+              value: postgres
+            # Each cloud and the local component fill this in. Left alone it is no real host, so the app will not start
+            - name: DATABASE_HOST
+              value: set-from-deployment
+            - name: DATABASE_NAME
+              value: cloud_boot_db
+            - name: DATABASE_USERNAME
+              value: app
           envFrom:
             - secretRef:
                 name: cloud-boot-app-secrets

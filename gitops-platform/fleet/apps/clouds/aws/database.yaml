@@ -1,0 +1,34 @@
+# Lets cloud-boot-app, and nothing else, reach its RDS instance
+apiVersion: networking.istio.io/v1beta1
+kind: ServiceEntry
+metadata:
+  name: cloud-boot-app-database
+  namespace: cloud-boot-app
+spec:
+  hosts:
+    - set-from-deployment
+  ports:
+    - number: 5432
+      name: tcp-postgres
+      protocol: TCP
+  location: MESH_EXTERNAL
+  resolution: DNS
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cloud-boot-app-database
+  namespace: cloud-boot-app
+spec:
+  podSelector:
+    matchLabels:
+      app: cloud-boot-app
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: set-from-deployment
+      ports:
+        - protocol: TCP
+          port: 5432

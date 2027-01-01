@@ -132,6 +132,8 @@ done
 
 # Seed GCP Secret Manager values before ESO syncs Wave -1 (rules: config/secrets.json)
 python3 bin/generate_secrets.py gcp --only edge-gateway --only cloud-boot-app --only audit-service
+# Create the database login with the stored password; run it again after rotating cloud-boot-app
+python3 bin/set_database_password.py gcp
 # Self-signed gateway certificate, valid for 30 days: run this again to renew it
 ./bin/seed_gateway_cert.sh gcp
 
@@ -200,6 +202,9 @@ View Golden Signals, ESO errors, and Autopilot CPU/memory sizing in the GCP Cons
 BILLING_ACCOUNT_ID=<BILLING_ACCOUNT_ID> DEVELOPER_USER_EMAIL=<DEVELOPER_USER_EMAIL> \
   ./.agent/skills/skill-gcp-troubleshooting/scripts/teardown_gcp_all.sh staging --full
 ```
+
+> [!WARNING]
+> Both ways also delete the Cloud SQL instance and its backups. `staging` and `prod` refuse until `database.deletion_protection = false` is applied.
 
 **Manual Teardown (Reference):**
 ```bash

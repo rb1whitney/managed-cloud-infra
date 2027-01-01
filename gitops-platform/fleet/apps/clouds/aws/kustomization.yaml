@@ -5,6 +5,7 @@ kind: Component
 resources:
   - cluster-secret-store.yaml
   - gateway-tls.yaml
+  - database.yaml
 
 patches:
   - target:
@@ -84,3 +85,29 @@ replacements:
           kind: ClusterSecretStore
         fieldPaths:
           - spec.provider.aws.region
+  # cloud-boot-app always uses the database Terraform made
+  - source:
+      kind: ConfigMap
+      name: deployment
+      fieldPath: data.database_host
+    targets:
+      - select:
+          kind: Deployment
+          name: cloud-boot-app
+        fieldPaths:
+          - spec.template.spec.containers.[name=cloud-boot-app].env.[name=DATABASE_HOST].value
+      - select:
+          kind: ServiceEntry
+          name: cloud-boot-app-database
+        fieldPaths:
+          - spec.hosts.0
+  - source:
+      kind: ConfigMap
+      name: deployment
+      fieldPath: data.database_cidr
+    targets:
+      - select:
+          kind: NetworkPolicy
+          name: cloud-boot-app-database
+        fieldPaths:
+          - spec.egress.0.to.0.ipBlock.cidr

@@ -183,7 +183,11 @@ python3 bin/generate_secrets.py --sample api-key        # example only, stored n
 ```
 A rule takes `alphabet` and `length`, or a `format` such as `"app_{upper:4}-{any:28}"`. The script's header lists every setting.
 
-A stored value is kept, and keys newly added to `config/secrets.json` are added beside it. Replace one with `--rotate <secret>`; the database password also has to be changed inside the database.
+Then give the database its password. Until this runs, `cloud-boot-app` cannot log in:
+```bash
+python3 bin/set_database_password.py aws
+```
+A stored value is kept, and keys newly added to `config/secrets.json` are added beside it. Replace one with `--rotate <secret>`. After rotating `cloud-boot-app`, run `bin/set_database_password.py` again and restart the app.
 
 ### 6.5 Platform (ArgoCD + charts)
 Grafana reads its admin password from a cluster Secret that must exist first:
@@ -386,6 +390,9 @@ Expected for the first command: `ExternalSecret`, Kubernetes `Secret`, `Deployme
 > [!WARNING]
 > `pre_destroy_aws.sh` deletes the ArgoCD applications, the gateway Service and **all PVCs and their data** in `cloud-boot-app` and `openbao`. It refuses to run if the `kubectl` context is not `${CLUSTER_NAME}`.
 
+> [!WARNING]
+> The destroy below also deletes the RDS instance. `dev` and `staging` keep no final snapshot. `staging` and `prod` refuse to be destroyed until `database.deletion_protection = false` is applied.
+
 **Daily / idle teardown** (keeps bootstrap):
 ```bash
 export ENV KUBECONFIG    # from section 6; the script stops if ENV is not the environment Terraform is on
@@ -397,6 +404,7 @@ terraform -chdir=workspaces/aws apply "${ENV}-destroy.tfplan"
 Confirm nothing billable remains:
 ```bash
 aws eks list-clusters
+aws rds describe-db-instances --query 'DBInstances[].DBInstanceIdentifier'
 aws ec2 describe-nat-gateways --filter Name=state,Values=available --query 'NatGateways[].NatGatewayId'
 aws elbv2 describe-load-balancers --query 'LoadBalancers[].LoadBalancerName'
 aws ec2 describe-addresses --query 'Addresses[].PublicIp'

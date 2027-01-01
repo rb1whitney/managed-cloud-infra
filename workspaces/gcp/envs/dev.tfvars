@@ -29,3 +29,11 @@ services              = ["edge-gateway", "cloud-boot-app", "audit-service"]
 image_tag             = "v0.1.0"
 app_components        = ["sizes/small"]
 platform_values_files = ["values-gcp.yaml"]
+
+# PostgreSQL for cloud-boot-app
+database = {
+  instance_type       = "db-f1-micro"
+  high_availability   = false
+  backup_days         = 1
+  deletion_protection = false
+}

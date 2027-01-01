@@ -2,6 +2,7 @@ module "gcp_composition" {
   source                             = "../../compositions/gcp"
   project_name                       = var.project_name
   environment                        = var.environment
+  database                           = var.database
   gcp_region                         = var.gcp_region
   project_id                         = var.gcp_project_id
   network_id                         = var.network_id

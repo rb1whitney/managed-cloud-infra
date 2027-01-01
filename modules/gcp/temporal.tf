@@ -5,41 +5,7 @@
 # 1. Managed Cloud SQL PostgreSQL 16 (enable_temporal_cloudsql)
 # -----------------------------------------------------------------------------
 
-resource "google_project_service" "temporal_sqladmin" {
-  count              = var.enable_temporal_cloudsql ? 1 : 0
-  project            = var.project_id
-  service            = "sqladmin.googleapis.com"
-  disable_on_destroy = false
-}
-
-resource "google_project_service" "temporal_servicenetworking" {
-  count              = var.enable_temporal_cloudsql ? 1 : 0
-  project            = var.project_id
-  service            = "servicenetworking.googleapis.com"
-  disable_on_destroy = false
-}
-
-resource "google_compute_global_address" "temporal_psa_range" {
-  count         = var.enable_temporal_cloudsql ? 1 : 0
-  name          = "${var.project_name}-${var.environment}-temporal-psa"
-  purpose       = "VPC_PEERING"
-  address_type  = "INTERNAL"
-  prefix_length = 24
-  network       = local.network_id
-  project       = var.project_id
-
-  depends_on = [google_project_service.temporal_servicenetworking]
-}
-
-resource "google_service_networking_connection" "temporal_psa" {
-  count                   = var.enable_temporal_cloudsql ? 1 : 0
-  network                 = local.network_id
-  service                 = "servicenetworking.googleapis.com"
-  reserved_peering_ranges = [google_compute_global_address.temporal_psa_range[0].name]
-
-  depends_on = [google_project_service.temporal_servicenetworking]
-}
-
+# The private connection and firewall rule are shared: see database.tf
 resource "google_sql_database_instance" "temporal" {
   count               = var.enable_temporal_cloudsql ? 1 : 0
   name                = "${var.project_name}-${var.environment}-temporal-pg"
@@ -63,10 +29,7 @@ resource "google_sql_database_instance" "temporal" {
     }
   }
 
-  depends_on = [
-    google_project_service.temporal_sqladmin,
-    google_service_networking_connection.temporal_psa,
-  ]
+  depends_on = [google_service_networking_connection.managed_services]
 }
 
 resource "google_sql_database" "temporal" {
@@ -98,23 +61,6 @@ resource "google_project_iam_member" "temporal_server_cloudsql" {
   project = var.project_id
   role    = "roles/cloudsql.client"
   member  = "serviceAccount:${module.wi_temporal_server[0].email}"
-}
-
-# Note: GKE Autopilot manages node tags/service accounts; target_tags/target_service_accounts
-# cannot be pinned here without node_pool_auto_config wiring. Restrict at K8s layer via NetworkPolicy.
-resource "google_compute_firewall" "allow_temporal_cloudsql_egress" {
-  count              = var.enable_temporal_cloudsql ? 1 : 0
-  name               = "${var.project_name}-${var.environment}-allow-temporal-cloudsql-egress"
-  network            = local.network_id
-  project            = var.project_id
-  direction          = "EGRESS"
-  priority           = 1030
-  destination_ranges = ["${google_compute_global_address.temporal_psa_range[0].address}/${google_compute_global_address.temporal_psa_range[0].prefix_length}"]
-
-  allow {
-    protocol = "tcp"
-    ports    = ["5432"]
-  }
 }
 
 # -----------------------------------------------------------------------------

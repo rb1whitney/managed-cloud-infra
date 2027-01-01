@@ -4,6 +4,12 @@ mock_provider "google" {}
 mock_provider "google-beta" {}
 
 variables {
+  database = {
+    instance_type       = "db-f1-micro"
+    high_availability   = false
+    backup_days         = 1
+    deletion_protection = false
+  }
   project_name = "three-service-mesh"
   environment  = "dev"
   project_id   = "example-project"

@@ -132,6 +132,9 @@ output "deployment" {
     openbao_init_secret        = aws_secretsmanager_secret.openbao_init.name
     openbao_kms_key_id         = aws_kms_key.openbao.key_id
     log_group                  = aws_cloudwatch_log_group.application.name
+    database_host              = aws_db_instance.app.address
+    database_cidr              = local.database_cidr
+    database_instance          = aws_db_instance.app.identifier
     aws_lb_controller_role_arn = module.irsa_aws_lb_controller.role_arn
     external_secrets_role_arn  = module.irsa_external_secrets.role_arn
     fluent_bit_role_arn        = module.irsa_fluent_bit.role_arn
