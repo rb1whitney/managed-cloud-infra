@@ -1,13 +1,3 @@
-variable "cluster_name" {
-  description = "Name of the Kubernetes cluster"
-  type        = string
-}
-
-variable "environment" {
-  description = "Environment name (dev, staging, prod)"
-  type        = string
-}
-
 variable "foundation_repo_url" {
   description = "URL of the GitOps foundation repository"
   type        = string

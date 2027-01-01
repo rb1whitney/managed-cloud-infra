@@ -14,10 +14,6 @@ misconfigurations:
     paths: ["modules/aws/ssm_bastion.tf"]
     statement: "Zero-ingress SSM bastion needs TCP 443 egress to regional SSM and EKS endpoints; only 443 is open, DNS is limited to the VPC CIDR. Replace with VPC interface endpoints when NAT is removed."
     expired_at: 2027-06-13
-  - id: AWS-0095
-    paths: ["modules/aws/telemetry.tf", "../../modules/aws/telemetry.tf"]
-    statement: "Alert topic carries alarm state changes only. CloudWatch alarms cannot publish to a topic encrypted with the aws/sns managed key; a CMK with a cloudwatch.amazonaws.com key policy is tracked as a follow-up."
-    expired_at: 2027-06-13
   - id: AWS-0132
     paths: ["workspaces/aws-bootstrap/main.tf"]
     statement: "Terraform state bucket uses SSE-S3 with public access blocked, versioning and TLS-only policy; a CMK adds per-request KMS cost with no change in who can read state in a single-account lab."

@@ -8,7 +8,6 @@ GCP_PROJECT_ID="${GCP_PROJECT_ID:?Set GCP_PROJECT_ID}"
 DEPLOYER_SA="${DEPLOYER_SA:?Set DEPLOYER_SA}"
 STATE_BUCKET="${STATE_BUCKET:-${GCP_PROJECT_ID}-tfstate}"
 ENV_NAME="${1:-dev}"
-NOTIF_EMAIL="${NOTIFICATION_EMAIL:?Set NOTIFICATION_EMAIL}"
 GCP_DIR="${ROOT_DIR}/workspaces/gcp"
 
 MY_IP="${MY_IP:-$(curl -s --max-time 5 https://ifconfig.me || echo "10.0.0.0")}"
@@ -24,7 +23,6 @@ terraform -chdir="$GCP_DIR" plan -input=false \
   -var-file="envs/${ENV_NAME}.tfvars" \
   -var="gcp_project_id=${GCP_PROJECT_ID}" \
   -var="impersonate_service_account=${DEPLOYER_SA}" \
-  -var="notification_email=${NOTIF_EMAIL}" \
   -var="master_authorized_cidrs=[{cidr_block=\"${MY_IP}\",display_name=\"workstation\"}]" \
   -out=tfplan
 

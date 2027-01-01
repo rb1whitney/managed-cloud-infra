@@ -1,15 +1,3 @@
-variable "enable_aws" {
-  description = "Enable AWS infrastructure"
-  type        = bool
-  default     = false
-}
-
-variable "enable_gcp" {
-  description = "Enable GCP infrastructure"
-  type        = bool
-  default     = false
-}
-
 variable "project_name" {
   description = "Name of the project"
   type        = string
@@ -27,26 +15,6 @@ variable "aws_role_arn" {
 }
 
 # AWS Parameters
-variable "gcp_project_id" {
-  description = "GCP Project ID"
-  type        = string
-  default     = ""
-  validation {
-    condition     = var.gcp_project_id == "" || can(regex("^[a-z][a-z0-9-]{5,29}$", var.gcp_project_id))
-    error_message = "Project ID must be 6-30 characters, lowercase, and start with a letter."
-  }
-}
-
-variable "gcp_region" {
-  description = "GCP region"
-  type        = string
-  default     = "us-central1"
-  validation {
-    condition     = can(regex("^[a-z]+-[a-z]+\\d$", var.gcp_region))
-    error_message = "Region must be a valid GCP region."
-  }
-}
-
 variable "aws_region" {
   description = "AWS region"
   type        = string
@@ -78,32 +46,8 @@ variable "private_subnet_ids" {
   default     = []
 }
 
-variable "subnet_cidr" {
-  description = "CIDR block for GCP subnet"
-  type        = string
-  default     = "10.10.0.0/24"
-}
-
-variable "pod_cidr" {
-  description = "CIDR block for GKE pods"
-  type        = string
-  default     = "10.100.0.0/16"
-}
-
-variable "service_cidr" {
-  description = "CIDR block for GKE services"
-  type        = string
-  default     = "10.101.0.0/16"
-}
-
 variable "notification_email" {
   description = "Address for CloudWatch alarms; pass with TF_VAR_notification_email, never commit it"
-  type        = string
-  default     = ""
-}
-
-variable "billing_account_id" {
-  description = "GCP Billing Account ID"
   type        = string
   default     = ""
 }
