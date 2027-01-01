@@ -12,3 +12,5 @@ data:
   store_prefix: example-dev
   project_id: example-project
   trust_domain: example-project.svc.id.goog
+  database_host: 10.90.0.3
+  database_cidr: 10.90.0.3/32

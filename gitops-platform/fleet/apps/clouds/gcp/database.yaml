@@ -1,0 +1,39 @@
+# Lets cloud-boot-app, and nothing else, reach its Cloud SQL instance
+apiVersion: networking.istio.io/v1beta1
+kind: ServiceEntry
+metadata:
+  name: cloud-boot-app-database
+  namespace: cloud-boot-app
+spec:
+  # A label only: the app connects to the private address below
+  hosts:
+    - cloud-boot-app-database.internal
+  addresses:
+    - set-from-deployment
+  ports:
+    - number: 5432
+      name: tcp-postgres
+      protocol: TCP
+  location: MESH_EXTERNAL
+  resolution: STATIC
+  endpoints:
+    - address: set-from-deployment
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cloud-boot-app-database
+  namespace: cloud-boot-app
+spec:
+  podSelector:
+    matchLabels:
+      app: cloud-boot-app
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: set-from-deployment
+      ports:
+        - protocol: TCP
+          port: 5432

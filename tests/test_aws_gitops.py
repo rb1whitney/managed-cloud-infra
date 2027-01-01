@@ -115,7 +115,7 @@ class TestStorageClass(unittest.TestCase):
 
 
 class TestAwsOverlays(unittest.TestCase):
-    PROFILES = {"dev": ("sizes/small", "postgres"), "staging": ("sizes/medium", "zone-spread")}
+    PROFILES = {"dev": ("sizes/small",), "staging": ("sizes/medium", "zone-spread")}
 
     def render(self, env):
         return [d for d in yaml.safe_load_all(render_overlay.render(deployments.aws(env, self.PROFILES[env]))) if d]

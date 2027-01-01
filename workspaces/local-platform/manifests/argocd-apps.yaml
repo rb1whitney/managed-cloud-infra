@@ -33,6 +33,10 @@ spec:
     helm:
       valueFiles:
       - values.yaml
+      # The chart asks for a real database; on this cluster the app keeps its in-memory one, which is lost on restart
+      valuesObject:
+        env:
+          spring_profiles_active: h2,dev
     path: helm/cloud-boot-app
     repoURL: https://github.com/rb1whitney/cloud-boot-app.git
     targetRevision: HEAD

@@ -205,6 +205,11 @@ variable "app_components" {
     ])
     error_message = "Each entry must be a folder with a kustomization.yaml under gitops-platform/fleet/apps/components."
   }
+
+  validation {
+    condition     = !contains(var.app_components, "postgres")
+    error_message = "The postgres component is one pod without backups, for the local cluster only. Terraform makes the database here."
+  }
 }
 
 variable "platform_values_files" {
@@ -221,4 +226,19 @@ variable "gateway_host" {
   description = "Name in the gateway certificate. Empty: the load balancer name, passed as GATEWAY_HOST to bin/seed_gateway_cert.sh"
   type        = string
   default     = ""
+}
+
+variable "database" {
+  description = "Size and protection of the cloud-boot-app database. backup_days is at least 1, so backups are always on"
+  type = object({
+    instance_type       = string
+    high_availability   = bool
+    backup_days         = number
+    deletion_protection = bool
+  })
+
+  validation {
+    condition     = var.database.backup_days >= 1 && var.database.backup_days <= 35
+    error_message = "backup_days must be between 1 and 35."
+  }
 }

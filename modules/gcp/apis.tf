@@ -12,6 +12,8 @@ locals {
     "iam.googleapis.com",
     "logging.googleapis.com",
     "monitoring.googleapis.com",
+    "servicenetworking.googleapis.com",
+    "sqladmin.googleapis.com",
   ])
 }
 

@@ -2,6 +2,7 @@ module "gcp_infra" {
   source                             = "../../modules/gcp"
   project_name                       = var.project_name
   environment                        = var.environment
+  database                           = var.database
   region                             = var.gcp_region
   project_id                         = var.project_id
   network_id                         = var.network_id

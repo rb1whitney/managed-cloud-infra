@@ -12,7 +12,7 @@ Portable multi-cloud infrastructure (Terraform) + GitOps platform (ArgoCD + Isti
   - `gitops-platform/`: App-of-Apps Helm chart (`istio-base`, `istio-cni`, `istiod`, `istio-gateway`, `gatekeeper`, `external-secrets`, `openbao`, `alloy`, `prometheus`, `jaeger`, `grafana`, `kiali`).
   - `gitops-platform/fleet/apps/base/three-service-mesh/`: Cloud-agnostic Deployments, Services, `ExternalSecret`s (`sync-wave: -1`), `STRICT` mTLS `PeerAuthentication`, `default-deny-all` + per-service `AuthorizationPolicy`, `Gateway`, `VirtualService`.
   - `gitops-platform/fleet/apps/overlays/{local,aws,gcp}/`: Swaps only container registry + `ClusterSecretStore` (`openbao-local`, `aws-secrets-manager`, `gcp-secret-manager`).
-  - `gitops-platform/fleet/apps/components/postgres/`: One PostgreSQL pod for the `local` and `aws` (dev) overlays; no backups or failover.
+  - `gitops-platform/fleet/apps/components/postgres/`: One PostgreSQL pod for the `local` overlay; no backups or failover. On AWS and GCP Terraform always makes an RDS or Cloud SQL instance (`modules/<cloud>/database.tf`).
   - `gitops-platform/fleet/apps/addons/`: Gatekeeper (`K8sRequiredNonRoot`, `deny`) and mesh tracing settings.
 - **T-Shirt Sizing (`small` | `medium` | `large`)**:
   - **Terraform (`cluster_size`)**: `small` (`1-3` `t3.medium`), `medium` (`2-6` `t3.large`), `large` (`3-10` `m6i.xlarge`).

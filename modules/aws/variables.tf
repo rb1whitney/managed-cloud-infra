@@ -143,3 +143,18 @@ variable "services" {
   description = "Services to run; on AWS each gets an image repository and a runtime secret"
   type        = list(string)
 }
+
+variable "database" {
+  description = "Size and protection of the cloud-boot-app database. backup_days is at least 1, so backups are always on"
+  type = object({
+    instance_type       = string
+    high_availability   = bool
+    backup_days         = number
+    deletion_protection = bool
+  })
+
+  validation {
+    condition     = var.database.backup_days >= 1 && var.database.backup_days <= 35
+    error_message = "backup_days must be between 1 and 35."
+  }
+}

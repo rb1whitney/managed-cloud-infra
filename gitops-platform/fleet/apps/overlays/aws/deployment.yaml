@@ -11,3 +11,5 @@ data:
   image_tag: v0.0.0
   store_prefix: example/dev
   region: us-east-2
+  database_host: example-dev-cloud-boot-app.abc123.us-east-2.rds.amazonaws.com
+  database_cidr: 10.10.0.0/16

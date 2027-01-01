@@ -20,8 +20,9 @@ IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning for an
 |gitops-platform:{Chart.yaml,values.yaml,templates/cluster-apps.yaml}
 |gitops-platform/fleet/apps/base/three-service-mesh:{kustomization.yaml,namespace.yaml,secrets.yaml,edge-gateway.yaml,cloud-boot-app.yaml,audit-service.yaml,istio-mesh.yaml}
 |gitops-platform/fleet/apps/addons:{kustomization.yaml,gatekeeper-policy.yaml,mesh-telemetry.yaml}
-|gitops-platform/fleet/apps/components/postgres:{kustomization.yaml,postgres.yaml}
+|gitops-platform/fleet/apps/components/postgres:{kustomization.yaml,postgres.yaml} (local only; AWS and GCP use modules/{aws,gcp}/database.tf)
 |bin/generate_secrets.py + config/secrets.json (rules engine for secret values)
+|bin/set_database_password.py (stored password -> RDS or Cloud SQL)
 |gitops-platform/fleet/apps/components/sizes:{small/kustomization.yaml,medium/{kustomization.yaml,pdb.yaml},large/{kustomization.yaml,pdb.yaml,hpa.yaml}}
 |crossplane:{apis/xthreeservicemesh.yaml,compositions/{composition-local.yaml,composition-aws.yaml,composition-gcp.yaml},examples/{claim-local.yaml,claim-aws.yaml,claim-gcp.yaml}}
 |docs:{local_cluster.md,gcp_architecture.md,gcp_getting_started.md}

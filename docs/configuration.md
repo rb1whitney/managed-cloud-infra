@@ -26,7 +26,8 @@ Edit `project_name` in `config/project.tfvars` before the first apply. On a runn
 
 Copy an existing `workspaces/<cloud>/envs/<env>.tfvars` to a new name and edit it. No manifest or script changes:
 
-- `app_components`: folders under `gitops-platform/fleet/apps/components` to add, such as `sizes/medium`, `postgres`, `zone-spread`
+- `app_components`: folders under `gitops-platform/fleet/apps/components` to add, such as `sizes/medium`, `zone-spread`. `postgres` is for the local cluster and is refused here
+- `database`: size, failover, days of backups and deletion protection of the PostgreSQL instance. Every AWS and GCP environment has one
 - `platform_values_files`: Helm values files for the platform charts
 - `image_tag`: tags cannot be overwritten, so a rebuild needs a new one
 

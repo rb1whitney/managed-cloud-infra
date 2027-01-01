@@ -15,3 +15,11 @@ services              = ["edge-gateway", "cloud-boot-app", "audit-service"]
 image_tag             = "v0.1.1"
 app_components        = ["sizes/medium", "zone-spread"]
 platform_values_files = ["values-aws.yaml", "values-aws-staging.yaml"]
+
+# PostgreSQL for cloud-boot-app
+database = {
+  instance_type       = "db.t4g.micro"
+  high_availability   = false
+  backup_days         = 7
+  deletion_protection = true
+}
