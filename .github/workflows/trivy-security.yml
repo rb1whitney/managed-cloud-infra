@@ -66,7 +66,7 @@ jobs:
             --ignorefile .trivyignore.yaml \
             --severity HIGH,CRITICAL \
             --exit-code 1 \
-            gitops-platform/fleet/apps/base/three-service-mesh
+            .
       - name: Upload SARIF to GitHub Code Scanning
         if: always()
         continue-on-error: true

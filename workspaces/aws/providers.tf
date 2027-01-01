@@ -1,5 +1,11 @@
 terraform {
   required_version = ">= 1.11.0"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
 
   # bucket, key, region come from -backend-config (see docs/aws_getting_started.md)
   backend "s3" {

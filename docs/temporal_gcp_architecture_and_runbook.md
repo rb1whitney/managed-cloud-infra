@@ -188,7 +188,7 @@ Stdlib Python 3 wrapper (`shell=False`, zero implicit apply/destroy):
 | `workflow` | Read / Ops | Wraps `list`, `describe`, `query`, `update`, `cancel`, and `history` (via `admintools` pod or local `temporal` binary) |
 | `ui` | Read-only | Forwards `svc/temporal-web:8080` to local `http://127.0.0.1:8233` (override with `--local-port` / `--remote-port`) |
 | `up` | Print-only | Prints reviewable Terraform plan + Helm template + `kubectl apply -k` commands (`--cloudsql on|off`, `--artifacts-bucket on|off`, `--fleet on|off`) |
-| `down` | Print-only | Prints reviewable `kubectl delete -k`, `helm uninstall`, and (`--include-infra`) `terraform plan -destroy` commands with `-var="enable_gcp=true"` and `-var="deletion_protection=false"` |
+| `down` | Print-only | Prints reviewable `kubectl delete -k`, `helm uninstall`, and (`--include-infra`) `terraform plan -destroy` commands with `-var="deletion_protection=false"` |
 
 ### 5.3 Codified Reliability, Failure & Cost MVP Roadmap
 Phase 1 item 1 (`:9091` worker SDK metrics) and item 4 (`temporal_fleet.py inventory`) are **implemented**. Remaining roadmap items stay toggle-gated (`default = false`):
@@ -238,7 +238,6 @@ python3 .agent/skills/skill-temporal/scripts/temporal_fleet.py up --cloudsql on 
 terraform -chdir=workspaces/gcp init
 terraform -chdir=workspaces/gcp plan -input=false \
   -var-file=envs/dev.tfvars \
-  -var="enable_gcp=true" \
   -var="deletion_protection=false" \
   -var="enable_temporal_cloudsql=true" \
   -var="enable_temporal_artifacts_bucket=true" \
@@ -320,7 +319,6 @@ cd projects/managed-cloud-infra
 # 5. Plan full GCP teardown matching every active toggle used during apply
 terraform -chdir=workspaces/gcp plan -destroy \
   -var-file=envs/dev.tfvars \
-  -var="enable_gcp=true" \
   -var="deletion_protection=false" \
   -var="enable_temporal_cloudsql=true" \
   -var="enable_temporal_artifacts_bucket=true" \

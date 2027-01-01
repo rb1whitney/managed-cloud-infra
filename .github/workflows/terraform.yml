@@ -48,14 +48,8 @@ jobs:
           curl -sfL "https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}/tflint_linux_amd64.zip" -o /tmp/tflint.zip
           echo "${TFLINT_SHA256}  /tmp/tflint.zip" | sha256sum -c -
           unzip -q /tmp/tflint.zip tflint -d /usr/local/bin
-      # The other recommended rules still have older findings, such as unused variables in the workspaces
-      - name: Check file layout, names and descriptions
-        run: |
-          tflint --recursive --config="${GITHUB_WORKSPACE}/.tflint.hcl" \
-            --only=terraform_standard_module_structure \
-            --only=terraform_documented_variables \
-            --only=terraform_documented_outputs \
-            --only=terraform_naming_convention
+      - name: Check layout, names, descriptions, versions and unused declarations
+        run: tflint --recursive --config="${GITHUB_WORKSPACE}/.tflint.hcl"
 
   security-audit:
     name: Trivy Terraform Config Audit
@@ -80,16 +74,25 @@ jobs:
           echo "${TRIVY_SHA256}  /tmp/${tarball}" | sha256sum -c -
           tar -xzf "/tmp/${tarball}" -C /usr/local/bin trivy
           rm -f "/tmp/${tarball}"
-      - name: Run Trivy Terraform Config Audit (SARIF)
+      # Scan from the root: the paths in .trivyignore.yaml do not match from a subfolder
+      - name: Run Trivy Terraform Config Audit (SARIF + gate)
         run: |
           trivy config \
             --cache-dir "${RUNNER_TEMP}/trivy-cache" \
             --ignorefile .trivyignore.yaml \
             --severity HIGH,CRITICAL \
+            --misconfig-scanners terraform \
             --format sarif \
             --output trivy-terraform.sarif \
             --exit-code 0 \
-            workspaces
+            .
+          trivy config \
+            --cache-dir "${RUNNER_TEMP}/trivy-cache" \
+            --ignorefile .trivyignore.yaml \
+            --severity HIGH,CRITICAL \
+            --misconfig-scanners terraform \
+            --exit-code 1 \
+            .
       - name: Upload Terraform SARIF
         if: always()
         continue-on-error: true

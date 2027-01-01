@@ -1,9 +1,10 @@
 # Kubernetes Addons Module - Bootstrap via ArgoCD
 
 terraform {
+  required_version = ">= 1.5.0"
   required_providers {
-    kubernetes = { source = "hashicorp/kubernetes" }
-    helm       = { source = "hashicorp/helm" }
+    kubernetes = { source = "hashicorp/kubernetes", version = "~> 2.26" }
+    helm       = { source = "hashicorp/helm", version = ">= 3.0" }
     argocd     = { source = "oboukili/argocd", version = "~> 6.0" }
   }
 }

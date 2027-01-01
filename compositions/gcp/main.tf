@@ -27,9 +27,7 @@ module "kubernetes_addons" {
   count  = var.enable_kubernetes_addons ? 1 : 0
   source = "../../modules/common/kubernetes-addons"
 
-  cluster_name = module.gcp_infra.cluster_name
-  environment  = var.environment
-  domain       = var.domain
+  domain = var.domain
 
   irsa_arns = {
     openbaoWiEmail         = module.gcp_infra.openbao_wi_email

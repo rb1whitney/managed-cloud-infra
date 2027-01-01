@@ -171,6 +171,13 @@ run "telemetry_matches_gcp" {
     error_message = "5xx alarm: more than 5 per minute."
   }
   assert {
+    condition = length([
+      for s in jsondecode(aws_kms_key.alerts.policy).Statement : s
+      if try(s.Principal.Service, "") == "cloudwatch.amazonaws.com" && contains(s.Action, "kms:GenerateDataKey*")
+    ]) == 1
+    error_message = "CloudWatch must be able to use the key, or no alarm is ever delivered."
+  }
+  assert {
     condition     = length(aws_sns_topic_subscription.email) == 0
     error_message = "No address may be subscribed unless one is passed in."
   }

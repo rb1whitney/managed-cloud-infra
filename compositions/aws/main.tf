@@ -25,9 +25,7 @@ module "kubernetes_addons" {
   count  = var.enable_kubernetes_addons ? 1 : 0
   source = "../../modules/common/kubernetes-addons"
 
-  cluster_name = module.aws_infra.cluster_name
-  environment  = var.environment
-  domain       = var.domain
+  domain = var.domain
 
   irsa_arns = {
     externalSecretsRoleArn   = module.aws_infra.external_secrets_role_arn

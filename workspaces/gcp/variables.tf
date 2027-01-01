@@ -1,11 +1,7 @@
-variable "enable_aws" {
-  description = "Enable AWS infrastructure"
-  type        = bool
-  default     = false
-}
-
+# Does nothing. Kept so that commands which still pass it do not fail
+# tflint-ignore: terraform_unused_declarations
 variable "enable_gcp" {
-  description = "Enable GCP infrastructure"
+  description = "Deprecated: has no effect"
   type        = bool
   default     = false
 }
@@ -20,13 +16,7 @@ variable "environment" {
   type        = string
 }
 
-variable "aws_role_arn" {
-  description = "ARN of the AWS IAM role to assume"
-  type        = string
-  default     = ""
-}
-
-# AWS Parameters
+# GCP Parameters
 variable "gcp_project_id" {
   description = "GCP Project ID"
   type        = string
@@ -44,26 +34,6 @@ variable "gcp_region" {
   validation {
     condition     = can(regex("^[a-z]+-[a-z]+\\d$", var.gcp_region))
     error_message = "Region must be a valid GCP region."
-  }
-}
-
-variable "aws_region" {
-  description = "AWS region"
-  type        = string
-  default     = "us-east-1"
-  validation {
-    condition     = can(regex("^[a-z]{2}-[a-z]+-\\d$", var.aws_region))
-    error_message = "Region must be a valid AWS region."
-  }
-}
-
-variable "vpc_cidr" {
-  description = "CIDR block for AWS VPC"
-  type        = string
-  default     = "10.0.0.0/16"
-  validation {
-    condition     = can(cidrhost(var.vpc_cidr, 0))
-    error_message = "Must be a valid CIDR."
   }
 }
 
@@ -101,18 +71,6 @@ variable "service_cidr" {
   description = "CIDR block for GKE services"
   type        = string
   default     = "10.101.0.0/16"
-}
-
-variable "notification_email" {
-  description = "Email for budget and monitoring alerts"
-  type        = string
-  default     = "sre-team@example.com"
-}
-
-variable "billing_account_id" {
-  description = "GCP Billing Account ID"
-  type        = string
-  default     = ""
 }
 
 variable "impersonate_service_account" {

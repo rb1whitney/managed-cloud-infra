@@ -31,14 +31,12 @@ tasks:
     cmds:
       - terraform -chdir=workspaces/aws validate
       - terraform -chdir=workspaces/gcp validate
-      - tflint workspaces/aws
-      - tflint workspaces/gcp
+      - tflint --recursive --config="$PWD/.tflint.hcl"
 
   trivy-config:
     desc: Run local Trivy IaC & Kubernetes manifest audit (zero-cost shift-left gate)
     cmds:
-      - trivy config --ignorefile .trivyignore.yaml --severity HIGH,CRITICAL --exit-code 1 gitops-platform/fleet/apps/base/three-service-mesh
-      - trivy config --ignorefile .trivyignore.yaml --severity HIGH,CRITICAL workspaces/ modules/
+      - trivy config --ignorefile .trivyignore.yaml --severity HIGH,CRITICAL --exit-code 1 .
 
   trivy-apps:
     desc: Run local Trivy filesystem & image vulnerability scans for mesh apps
